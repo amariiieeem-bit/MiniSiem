@@ -1,0 +1,20 @@
+[project]
+name = "minisiem"
+version = "2.0.0"
+description = "Lightweight SIEM for Windows logon events with MITRE ATT&CK-mapped detections"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["fastapi>=0.110", "uvicorn>=0.29", "pydantic>=2.5", "streamlit>=1.40", "pandas>=2.0", "altair>=5.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "httpx>=0.27"]
+
+[project.scripts]
+minisiem = "minisiem.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["minisiem*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System>
+    <Provider Name="Microsoft-Windows-Security-Auditing" Guid="{54849625-5478-4994-A5BA-3E3B0328C30D}" />
+    <EventID>4624</EventID>
+    <Version>2</Version>
+    <Level>0</Level>
+    <Task>12544</Task>
+    <Keywords>0x8020000000000000</Keywords>
+    <TimeCreated SystemTime="2026-11-13T16:29:11.4821366Z" />
+    <EventRecordID>1004</EventRecordID>
+    <Channel>Security</Channel>
+    <Computer>DESKTOP-TEST</Computer>
+  </System>
+  <EventData>
+    <Data Name="TargetUserName">SYSTEM</Data>
+    <Data Name="LogonType">5</Data>
+    <Data Name="IpAddress">-</Data>
+  </EventData>
+</Event>
