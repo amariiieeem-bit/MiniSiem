@@ -1,5 +1,7 @@
 # 🛡️ Mini-SIEM
 
+![Tests](../../actions/workflows/tests.yml/badge.svg)
+
 Un SIEM (Security Information and Event Management) léger pour Windows : il collecte
 les événements d'authentification du journal **Sécurité**, les corrèle en temps réel et
 lève des **alertes mappées sur MITRE ATT&CK**, visibles et triables dans un dashboard SOC.

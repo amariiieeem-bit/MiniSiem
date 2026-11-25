@@ -1,0 +1,39 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Run tests
+        run: python -m pytest -v
+      - name: Smoke test (server + attack simulation)
+        shell: bash
+        env:
+          MINISIEM_API_KEY: ci-key
+          MINISIEM_DB_PATH: ${{ runner.temp }}/ci.db
+        run: |
+          python -m minisiem server &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/health && break; sleep 1; done
+          python -m minisiem simulate --delay 0
+          alerts=$(curl -sf -H "X-API-Key: ci-key" http://127.0.0.1:8000/api/v1/alerts)
+          echo "$alerts" | python -c "import json,sys; a=json.load(sys.stdin); print(len(a),'alerts'); assert len(a)==5"
