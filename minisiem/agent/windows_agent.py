@@ -53,11 +53,11 @@ class Bookmark:
 
 
 def _decode(raw: bytes) -> str:
-    """wevtutil may output UTF-8 or the console (OEM) code page: handle both."""
+    """wevtutil may output UTF-8 or the Windows ANSI code page: handle both."""
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        return raw.decode("oem" if sys.platform == "win32" else "latin-1", errors="replace")
+        return raw.decode("mbcs" if sys.platform == "win32" else "latin-1", errors="replace")
 
 
 def query_events(query: str, extra_args=()) -> list[ET.Element]:
