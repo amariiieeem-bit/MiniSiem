@@ -1,6 +1,12 @@
-# Mini-SIEM dashboard theme (dark SOC style)
+# Mini-SIEM dashboard themes. Viewers switch between them from the
+# top-right menu (⋮ > Settings > Theme); the app's custom styling follows.
 [theme]
-base = "dark"
+font = "'Segoe UI', 'Inter', system-ui, sans-serif"
+headingFontWeights = [700, 650]
+showWidgetBorder = true
+baseRadius = "10px"
+
+[theme.dark]
 primaryColor = "#3B82F6"
 backgroundColor = "#070B16"
 secondaryBackgroundColor = "#0E1526"
@@ -8,18 +14,28 @@ textColor = "#E2E8F0"
 linkColor = "#60A5FA"
 borderColor = "#1C2740"
 dataframeHeaderBackgroundColor = "#0B1222"
-showWidgetBorder = true
-baseRadius = "10px"
-font = "'Segoe UI', 'Inter', system-ui, sans-serif"
-headingFontWeights = [700, 650]
 chartCategoricalColors = ["#22D3EE", "#3B82F6", "#8B5CF6", "#F43F5E", "#10B981", "#F59E0B"]
 
-[theme.sidebar]
+[theme.dark.sidebar]
 backgroundColor = "#0A1020"
 borderColor = "#1C2740"
 
+[theme.light]
+primaryColor = "#2563EB"
+backgroundColor = "#F4F7FB"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+linkColor = "#1D4ED8"
+borderColor = "#DCE3EE"
+dataframeHeaderBackgroundColor = "#EEF2F8"
+chartCategoricalColors = ["#0891B2", "#2563EB", "#7C3AED", "#E11D48", "#059669", "#D97706"]
+
+[theme.light.sidebar]
+backgroundColor = "#FFFFFF"
+borderColor = "#DCE3EE"
+
 [client]
-toolbarMode = "minimal"
+toolbarMode = "viewer"
 
 [browser]
 gatherUsageStats = false

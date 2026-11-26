@@ -26,15 +26,77 @@ from minisiem.timeutil import shift, utc_now  # noqa: E402
 ASSETS = Path(__file__).resolve().parent / "assets"
 
 # ----------------------------------------------------------------- design tokens
-COLORS = {
-    "bg": "#070B16", "surface": "#0E1526", "border": "#1C2740",
-    "text": "#E2E8F0", "muted": "#94A3B8", "primary": "#3B82F6",
-    "critical": "#EF4444", "high": "#F97316", "medium": "#EAB308", "low": "#22C55E",
-    "success": "#10B981", "failure": "#EF4444",
+# Two palettes; the active one follows the viewer's Streamlit theme (light/dark).
+PALETTES = {
+    "dark": {
+        "bg": "#070B16", "surface": "#0E1526", "border": "#1C2740",
+        "text": "#E2E8F0", "muted": "#94A3B8", "primary": "#3B82F6",
+        "heading": "#F8FAFC", "strong": "#F1F5F9", "body": "#CBD5E1",
+        "critical": "#EF4444", "high": "#F97316", "medium": "#EAB308", "low": "#22C55E",
+        "success": "#10B981", "failure": "#EF4444",
+        "glass_hi": "rgba(255,255,255,.045)", "glass_lo": "rgba(255,255,255,.012)",
+        "glass_border": "rgba(148,163,184,.13)", "card_shadow": "none",
+        "glow_a": "rgba(34,211,238,.09)", "glow_b": "rgba(139,92,246,.11)",
+        "sidebar_a": "#0B1324", "sidebar_b": "#070C18", "scroll": "#1E2A44",
+        "title_a": "#F8FAFC", "title_b": "#DBEAFE", "title_c": "#C4B5FD",
+        "eyebrow": "#22D3EE", "link": "#67E8F9", "footer": "#475569",
+        "ok_fg": "#6EE7B7", "ko_fg": "#FCA5A5", "info_fg": "#BFDBFE",
+        "mark_glow": "rgba(59,130,246,.45)", "tab_active": "#E0F2FE",
+    },
+    "light": {
+        "bg": "#F4F7FB", "surface": "#FFFFFF", "border": "#DCE3EE",
+        "text": "#0F172A", "muted": "#64748B", "primary": "#2563EB",
+        "heading": "#0F172A", "strong": "#0F172A", "body": "#334155",
+        "critical": "#DC2626", "high": "#EA580C", "medium": "#CA8A04", "low": "#16A34A",
+        "success": "#059669", "failure": "#DC2626",
+        "glass_hi": "rgba(255,255,255,.96)", "glass_lo": "rgba(255,255,255,.88)",
+        "glass_border": "rgba(15,23,42,.08)",
+        "card_shadow": "0 1px 2px rgba(15,23,42,.05), 0 10px 28px -16px rgba(15,23,42,.18)",
+        "glow_a": "rgba(8,145,178,.10)", "glow_b": "rgba(124,58,237,.10)",
+        "sidebar_a": "#FFFFFF", "sidebar_b": "#F8FAFD", "scroll": "#CBD5E1",
+        "title_a": "#0F172A", "title_b": "#1D4ED8", "title_c": "#6D28D9",
+        "eyebrow": "#0891B2", "link": "#0E7490", "footer": "#94A3B8",
+        "ok_fg": "#047857", "ko_fg": "#B91C1C", "info_fg": "#1D4ED8",
+        "mark_glow": "rgba(37,99,235,.25)", "tab_active": "#1E3A8A",
+    },
 }
+STATUS_COLORS = {
+    "dark": {"open": "#F87171", "acknowledged": "#FBBF24", "resolved": "#64748B"},
+    "light": {"open": "#DC2626", "acknowledged": "#B45309", "resolved": "#64748B"},
+}
+EVENT_COLORS = {
+    "dark": {"login_success": "#10B981", "login_failure": "#EF4444",
+             "account_lockout": "#F97316", "account_created": "#EAB308",
+             "account_deleted": "#94A3B8", "group_member_added": "#A855F7",
+             "audit_log_cleared": "#EF4444"},
+    "light": {"login_success": "#059669", "login_failure": "#DC2626",
+              "account_lockout": "#EA580C", "account_created": "#A16207",
+              "account_deleted": "#64748B", "group_member_added": "#7C3AED",
+              "audit_log_cleared": "#DC2626"},
+}
+MODE = "dark"
+COLORS = PALETTES[MODE]
+STATUS_COLOR = STATUS_COLORS[MODE]
+EVENT_COLOR = EVENT_COLORS[MODE]
+
+
+def theme_mode() -> str:
+    """'light' or 'dark', from the viewer's Streamlit theme (dark if unknown)."""
+    try:
+        kind = st.context.theme.type
+    except Exception:  # noqa: BLE001 - not available outside a browser session
+        kind = None
+    return kind if kind in PALETTES else "dark"
+
+
+def apply_theme(mode: str) -> None:
+    global MODE, COLORS, STATUS_COLOR, EVENT_COLOR
+    MODE, COLORS = mode, PALETTES[mode]
+    STATUS_COLOR, EVENT_COLOR = STATUS_COLORS[mode], EVENT_COLORS[mode]
+
+
 SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 STATUS_LABEL = {"open": "Open", "acknowledged": "Acknowledged", "resolved": "Resolved"}
-STATUS_COLOR = {"open": "#F87171", "acknowledged": "#FBBF24", "resolved": "#64748B"}
 RULE_LABEL = {"brute_force": "Brute Force", "password_spray": "Password Spray",
               "success_after_failures": "Success After Failures",
               "locked_account_access": "Locked Account Access",
@@ -47,10 +109,6 @@ EVENT_LABEL = {"login_success": "✓ Logon success", "login_failure": "✕ Logon
                "account_lockout": "⊘ Account locked out", "account_created": "＋ Account created",
                "account_deleted": "－ Account deleted", "group_member_added": "↑ Added to group",
                "audit_log_cleared": "⚠ Audit log cleared"}
-EVENT_COLOR = {"login_success": "#10B981", "login_failure": "#EF4444",
-               "account_lockout": "#F97316", "account_created": "#EAB308",
-               "account_deleted": "#94A3B8", "group_member_added": "#A855F7",
-               "audit_log_cleared": "#EF4444"}
 LOGON_TYPES = ("login_success", "login_failure")
 RANGES = {"Last hour": 3600, "Last 24 hours": 86400, "Last 7 days": 7 * 86400,
           "All time": None}
@@ -107,24 +165,27 @@ def icon(name: str, size: int = 20) -> str:
             f'stroke-linejoin="round">{ICONS[name]}</svg>')
 
 
-CSS = f"""
+def build_css(c: dict) -> str:
+    return f"""
 <style>
 /* ---------- canvas ---------- */
 .stApp {{
   background:
-    radial-gradient(1100px 520px at -5% -12%, rgba(34,211,238,.09), transparent 60%),
-    radial-gradient(900px 520px at 105% -15%, rgba(139,92,246,.11), transparent 60%),
-    {COLORS['bg']};
+    radial-gradient(1100px 520px at -5% -12%, {c['glow_a']}, transparent 60%),
+    radial-gradient(900px 520px at 105% -15%, {c['glow_b']}, transparent 60%),
+    {c['bg']};
 }}
 .block-container {{ padding-top: 2rem; padding-bottom: 3rem; max-width: 1480px; }}
 [data-testid="stHeader"] {{ background: transparent; }}
-[data-testid="stSidebar"] {{ background: linear-gradient(180deg, #0B1324 0%, #070C18 100%);
-  border-right: 1px solid {COLORS['border']}; }}
-[data-testid="stSidebar"] h5 {{ color: #94A3B8; font-size: .72rem; text-transform: uppercase;
+/* the run indicator would blink at every auto-refresh */
+[data-testid="stStatusWidget"] {{ display: none; }}
+[data-testid="stSidebar"] {{ background: linear-gradient(180deg, {c['sidebar_a']} 0%, {c['sidebar_b']} 100%);
+  border-right: 1px solid {c['border']}; }}
+[data-testid="stSidebar"] h5 {{ color: {c['muted']}; font-size: .72rem; text-transform: uppercase;
   letter-spacing: .12em; margin-top: .6rem; }}
 h1, h2, h3 {{ letter-spacing: -0.015em; }}
 ::-webkit-scrollbar {{ width: 10px; height: 10px; }}
-::-webkit-scrollbar-thumb {{ background: #1E2A44; border-radius: 10px; }}
+::-webkit-scrollbar-thumb {{ background: {c['scroll']}; border-radius: 10px; }}
 
 /* ---------- page header ---------- */
 .ms-header {{ position: relative; display: flex; align-items: center;
@@ -134,20 +195,20 @@ h1, h2, h3 {{ letter-spacing: -0.015em; }}
   rgba(139,92,246,.15) 70%, transparent); }}
 .ms-brand {{ display: flex; align-items: center; gap: 1rem; }}
 .ms-brand svg {{ width: 52px; height: 52px; flex: none;
-  filter: drop-shadow(0 0 16px rgba(59,130,246,.45)); }}
-.ms-eyebrow {{ color: #22D3EE; font-size: .68rem; font-weight: 700; letter-spacing: .2em;
+  filter: drop-shadow(0 0 16px {c['mark_glow']}); }}
+.ms-eyebrow {{ color: {c['eyebrow']}; font-size: .68rem; font-weight: 700; letter-spacing: .2em;
   text-transform: uppercase; }}
 .ms-header h1 {{ font-size: 1.65rem; margin: .1rem 0 0; padding: 0; line-height: 1.2;
-  background: linear-gradient(90deg, #F8FAFC 0%, #DBEAFE 60%, #C4B5FD 100%);
+  background: linear-gradient(90deg, {c['title_a']} 0%, {c['title_b']} 60%, {c['title_c']} 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent; }}
-.ms-header p {{ margin: .25rem 0 0; color: {COLORS['muted']}; font-size: .86rem; }}
+.ms-header p {{ margin: .25rem 0 0; color: {c['muted']}; font-size: .86rem; }}
 .ms-pills {{ display: flex; gap: .5rem; flex-wrap: wrap; justify-content: flex-end; }}
 .ms-pill {{ display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap;
   padding: .38rem .85rem; border-radius: 999px; font-size: .8rem; font-weight: 600;
   border: 1px solid; backdrop-filter: blur(6px); }}
-.ms-pill.ok {{ color: #6EE7B7; background: rgba(16,185,129,.10); border-color: rgba(16,185,129,.35); }}
-.ms-pill.ko {{ color: #FCA5A5; background: rgba(239,68,68,.10); border-color: rgba(239,68,68,.35); }}
-.ms-pill.info {{ color: #BFDBFE; background: rgba(59,130,246,.10); border-color: rgba(59,130,246,.30); }}
+.ms-pill.ok {{ color: {c['ok_fg']}; background: rgba(16,185,129,.10); border-color: rgba(16,185,129,.35); }}
+.ms-pill.ko {{ color: {c['ko_fg']}; background: rgba(239,68,68,.10); border-color: rgba(239,68,68,.35); }}
+.ms-pill.info {{ color: {c['info_fg']}; background: rgba(59,130,246,.10); border-color: rgba(59,130,246,.30); }}
 .ms-dot {{ width: 8px; height: 8px; border-radius: 50%; background: currentColor;
   animation: ms-pulse 2s infinite; }}
 @keyframes ms-pulse {{ 0% {{ box-shadow: 0 0 0 0 rgba(110,231,183,.6); }}
@@ -155,9 +216,9 @@ h1, h2, h3 {{ letter-spacing: -0.015em; }}
 
 /* ---------- glass surfaces ---------- */
 .ms-kpi, .ms-alert, .ms-detail {{
-  background: linear-gradient(160deg, rgba(255,255,255,.045) 0%, rgba(255,255,255,.012) 100%),
-              {COLORS['surface']};
-  border: 1px solid rgba(148,163,184,.13); }}
+  background: linear-gradient(160deg, {c['glass_hi']} 0%, {c['glass_lo']} 100%),
+              {c['surface']};
+  border: 1px solid {c['glass_border']}; box-shadow: {c['card_shadow']}; }}
 
 /* ---------- KPI cards ---------- */
 .ms-kpis {{ display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1rem;
@@ -176,23 +237,23 @@ h1, h2, h3 {{ letter-spacing: -0.015em; }}
   box-shadow: 0 14px 34px -16px color-mix(in srgb, var(--accent) 70%, transparent); }}
 .ms-kpi .top {{ position: relative; display: flex; align-items: center;
   justify-content: space-between; }}
-.ms-kpi .label {{ color: {COLORS['muted']}; font-size: .72rem; font-weight: 700;
+.ms-kpi .label {{ color: {c['muted']}; font-size: .72rem; font-weight: 700;
   text-transform: uppercase; letter-spacing: .09em; }}
 .ms-kpi .ico {{ display: grid; place-items: center; width: 36px; height: 36px;
   border-radius: 11px; color: var(--accent);
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 30%, transparent),
   color-mix(in srgb, var(--accent) 8%, transparent));
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }}
-.ms-kpi .value {{ position: relative; font-size: 2.15rem; font-weight: 750; color: #F8FAFC;
+.ms-kpi .value {{ position: relative; font-size: 2.15rem; font-weight: 750; color: {c['heading']};
   line-height: 1.1; margin-top: .5rem; font-variant-numeric: tabular-nums; }}
-.ms-kpi .sub {{ position: relative; color: {COLORS['muted']}; font-size: .78rem;
+.ms-kpi .sub {{ position: relative; color: {c['muted']}; font-size: .78rem;
   margin-top: .15rem; }}
 
 /* ---------- priority alert cards ---------- */
-.ms-section {{ display: flex; align-items: center; gap: .55rem; color: #CBD5E1;
+.ms-section {{ display: flex; align-items: center; gap: .55rem; color: {c['body']};
   font-size: .76rem; font-weight: 800; text-transform: uppercase; letter-spacing: .12em;
   margin: .3rem 0 .8rem; }}
-.ms-section svg {{ color: #22D3EE; }}
+.ms-section svg {{ color: {c['eyebrow']}; }}
 .ms-alerts {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: .9rem; margin-bottom: 1.4rem; }}
 .ms-alert {{ position: relative; overflow: hidden; padding: .95rem 1.05rem; border-radius: 14px;
@@ -209,15 +270,15 @@ h1, h2, h3 {{ letter-spacing: -0.015em; }}
 .ms-badge {{ font-size: .64rem; font-weight: 800; letter-spacing: .08em; padding: .16rem .5rem;
   border-radius: 6px; color: var(--sev);
   background: color-mix(in srgb, var(--sev) 15%, transparent); }}
-.ms-alert .rule, .ms-detail .rule {{ font-weight: 650; color: #F1F5F9; font-size: .93rem; }}
-.ms-alert .desc {{ position: relative; color: #CBD5E1; font-size: .85rem; line-height: 1.45; }}
-.ms-alert .meta {{ position: relative; color: {COLORS['muted']}; font-size: .74rem;
+.ms-alert .rule, .ms-detail .rule {{ font-weight: 650; color: {c['strong']}; font-size: .93rem; }}
+.ms-alert .desc {{ position: relative; color: {c['body']}; font-size: .85rem; line-height: 1.45; }}
+.ms-alert .meta {{ position: relative; color: {c['muted']}; font-size: .74rem;
   margin-top: .5rem; font-family: Consolas, 'Cascadia Mono', monospace; }}
 
 /* ---------- widgets ---------- */
 [data-testid="stTabs"] [role="tab"] {{ padding: .55rem .95rem; }}
 [data-testid="stTabs"] [role="tab"] p {{ font-weight: 650; }}
-[data-testid="stTabs"] [role="tab"][aria-selected="true"] p {{ color: #E0F2FE; }}
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] p {{ color: {c['tab_active']}; }}
 [data-baseweb="tab-highlight"] {{ background: linear-gradient(90deg, #22D3EE, #8B5CF6) !important;
   height: 2px !important; }}
 [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] {{
@@ -226,30 +287,31 @@ h1, h2, h3 {{ letter-spacing: -0.015em; }}
 [data-testid="stBaseButton-primary"]:hover, [data-testid="stBaseButton-primaryFormSubmit"]:hover {{
   filter: brightness(1.12); border: 0; }}
 [data-testid="stForm"], [data-testid="stVerticalBlockBorderWrapper"] {{
-  background: linear-gradient(160deg, rgba(255,255,255,.035), rgba(255,255,255,.008));
+  background: linear-gradient(160deg, {c['glass_hi']}, {c['glass_lo']});
   border-radius: 16px; }}
 [data-testid="stDataFrame"] {{ border-radius: 12px; overflow: hidden; }}
 .ms-detail {{ position: relative; padding: 1.05rem 1.15rem; border-radius: 14px;
   border-left: 3px solid var(--sev); }}
-.ms-detail .desc {{ color: #E2E8F0; margin: .2rem 0 .9rem; line-height: 1.5; }}
+.ms-detail .desc {{ color: {c['text']}; margin: .2rem 0 .9rem; line-height: 1.5; }}
 .ms-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem 1rem; }}
-.ms-grid .k {{ color: {COLORS['muted']}; font-size: .68rem; font-weight: 700;
+.ms-grid .k {{ color: {c['muted']}; font-size: .68rem; font-weight: 700;
   text-transform: uppercase; letter-spacing: .08em; }}
-.ms-grid .v {{ color: #F1F5F9; font-size: .86rem; font-family: Consolas, monospace;
+.ms-grid .v {{ color: {c['strong']}; font-size: .86rem; font-family: Consolas, monospace;
   overflow-wrap: anywhere; }}
-.ms-grid a {{ color: #67E8F9; }}
+.ms-grid a {{ color: {c['link']}; }}
 .ms-note {{ margin-top: .9rem; padding: .65rem .85rem; border-radius: 10px; font-size: .85rem;
-  background: rgba(59,130,246,.08); border: 1px solid rgba(59,130,246,.25); color: #CBD5E1; }}
+  background: rgba(59,130,246,.08); border: 1px solid rgba(59,130,246,.25); color: {c['body']}; }}
 .ms-footer {{ display: flex; align-items: center; justify-content: center; gap: .5rem;
-  color: #475569; font-size: .75rem; margin-top: 2.2rem; }}
+  color: {c['footer']}; font-size: .75rem; margin-top: 2.2rem; }}
 .ms-footer svg {{ width: 16px; height: 16px; opacity: .7; }}
 </style>
 """
 
 st.set_page_config(page_title="Mini-SIEM · SOC Dashboard",
                    page_icon=str(ASSETS / "icon.svg"), layout="wide")
-st.logo(str(ASSETS / "logo.svg"), icon_image=str(ASSETS / "icon.svg"), size="large")
-st.markdown(CSS, unsafe_allow_html=True)
+apply_theme(theme_mode())
+st.logo(str(ASSETS / ("logo-light.svg" if MODE == "light" else "logo.svg")),
+        icon_image=str(ASSETS / "icon.svg"), size="large")
 
 
 def style_chart(chart: alt.Chart) -> alt.Chart:
@@ -258,7 +320,7 @@ def style_chart(chart: alt.Chart) -> alt.Chart:
             .configure_axis(labelColor=COLORS["muted"], titleColor=COLORS["muted"],
                             gridColor=COLORS["border"], domainColor=COLORS["border"],
                             tickColor=COLORS["border"], labelFontSize=11, titleFontSize=11)
-            .configure_legend(labelColor="#CBD5E1", titleColor=COLORS["muted"],
+            .configure_legend(labelColor=COLORS["body"], titleColor=COLORS["muted"],
                               symbolType="circle"))
 
 
@@ -304,6 +366,7 @@ with st.sidebar:
     refresh = st.select_slider(":material/autorenew: Auto-refresh", [0, 5, 10, 30, 60],
                                value=5, format_func=lambda s: "Off" if s == 0 else f"{s}s")
     show_resolved = st.toggle("Show resolved alerts", value=False)
+    st.caption(":material/contrast: Light / dark theme: menu **⋮** (top right) → *Settings*")
 
 api = Api(server, api_key)
 
@@ -558,7 +621,7 @@ def activity_view(all_events: pd.DataFrame):
                 color=alt.Color("event_type:N", title=None,
                                 scale=alt.Scale(domain=["Failed", "Successful"],
                                                 range=[COLORS["failure"], COLORS["success"]]),
-                                legend=alt.Legend(orient="top-right")),
+                                legend=alt.Legend(orient="top", direction="horizontal")),
                 tooltip=[alt.Tooltip("utcyearmonthdatehoursminutes(timestamp):T",
                                      title="Time (UTC)"),
                          alt.Tooltip("event_type:N", title="Type"),
@@ -663,6 +726,8 @@ def rules_view():
 
 @st.fragment(run_every=refresh or None)
 def live():
+    apply_theme(theme_mode())
+    st.markdown(build_css(COLORS), unsafe_allow_html=True)
     try:
         health = api.get("/health")
     except urllib.error.HTTPError as err:

@@ -3,6 +3,21 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; les versions
 suivent le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [2.2.0] - 2026-11-26
+
+### Ajouté
+- **Thème clair** pour le dashboard, en plus du thème sombre. Le choix se fait dans le
+  menu ⋮ → *Settings* ; par défaut le dashboard suit le réglage clair/sombre du système.
+  Toutes les couleurs personnalisées (cartes, en-tête, graphiques, tableaux, logo)
+  suivent le thème actif.
+- Nouvelle identité visuelle : logo hexagonal « radar », bannière du README, icône par
+  règle de détection, dégradé de marque cyan → bleu → violet.
+
+### Modifié
+- La légende du graphique des connexions est placée au-dessus du graphique.
+- L'indicateur d'exécution de Streamlit est masqué (il clignotait à chaque
+  rafraîchissement automatique).
+
 ## [2.1.0] - 2026-11-26
 
 ### Ajouté

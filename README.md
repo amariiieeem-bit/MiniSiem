@@ -5,7 +5,7 @@
 ![Tests](../../actions/workflows/tests.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12-3776AB)
 ![MITRE ATT&CK](https://img.shields.io/badge/MITRE%20ATT%26CK-mapped-E11D48)
-![Version](https://img.shields.io/badge/version-2.1.0-3B82F6)
+![Version](https://img.shields.io/badge/version-2.2.0-3B82F6)
 
 **Mini-SIEM** est un SIEM (*Security Information and Event Management*) léger pour
 Windows. Un agent collecte les événements de sécurité du journal **Sécurité**, un
@@ -15,7 +15,13 @@ qu'un analyste traite dans un **dashboard SOC** : enquête, assignation, notes, 
 Il détecte notamment les attaques par force brute et par *password spraying*, les
 comptes compromis, la création de comptes de persistance et l'effacement des traces.
 
-![Dashboard SOC](docs/dashboard.png)
+<table>
+<tr>
+<td width="50%"><img src="docs/dashboard.png" alt="Dashboard SOC, thème sombre"></td>
+<td width="50%"><img src="docs/dashboard-light.png" alt="Dashboard SOC, thème clair"></td>
+</tr>
+<tr><td align="center"><sub>Thème sombre</sub></td><td align="center"><sub>Thème clair</sub></td></tr>
+</table>
 
 ---
 
@@ -43,6 +49,7 @@ comptes compromis, la création de comptes de persistance et l'effacement des tr
 | **Réponse** | Notifications webhook (Slack, Discord, Teams, Mattermost) dès qu'une alerte grave apparaît. Export CSV des alertes. |
 | **Réduction du bruit** | Liste d'IP de confiance (IP seules ou plages CIDR) exclues des détections réseau. |
 | **Exploitation** | Rétention automatique des données, migrations de base versionnées, logs structurés, API documentée (Swagger). |
+| **Interface** | Dashboard SOC en **thème sombre ou clair** (menu ⋮ → *Settings*, ou réglage du système), identité visuelle complète : logo, icône par règle, cartes de statistiques. |
 | **Plateforme** | Une commande pour tout lancer, image Docker et docker-compose, agent installable au démarrage de Windows, CI GitHub Actions sous Linux et Windows. |
 
 ## Architecture
