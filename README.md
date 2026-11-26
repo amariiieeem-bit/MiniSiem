@@ -1,4 +1,6 @@
-# 🛡️ Mini-SIEM
+<p align="center"><img src="docs/banner.svg" alt="Mini-SIEM" width="100%"></p>
+
+# Mini-SIEM
 
 ![Tests](../../actions/workflows/tests.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12-3776AB)

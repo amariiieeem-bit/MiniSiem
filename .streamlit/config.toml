@@ -2,21 +2,21 @@
 [theme]
 base = "dark"
 primaryColor = "#3B82F6"
-backgroundColor = "#0A0F1C"
-secondaryBackgroundColor = "#111A2C"
+backgroundColor = "#070B16"
+secondaryBackgroundColor = "#0E1526"
 textColor = "#E2E8F0"
 linkColor = "#60A5FA"
-borderColor = "#1E293B"
-dataframeHeaderBackgroundColor = "#0F1729"
+borderColor = "#1C2740"
+dataframeHeaderBackgroundColor = "#0B1222"
 showWidgetBorder = true
 baseRadius = "10px"
 font = "'Segoe UI', 'Inter', system-ui, sans-serif"
 headingFontWeights = [700, 650]
-chartCategoricalColors = ["#3B82F6", "#EF4444", "#10B981", "#F59E0B", "#A855F7", "#06B6D4"]
+chartCategoricalColors = ["#22D3EE", "#3B82F6", "#8B5CF6", "#F43F5E", "#10B981", "#F59E0B"]
 
 [theme.sidebar]
-backgroundColor = "#0D1426"
-borderColor = "#1E293B"
+backgroundColor = "#0A1020"
+borderColor = "#1C2740"
 
 [client]
 toolbarMode = "minimal"

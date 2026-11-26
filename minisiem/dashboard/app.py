@@ -27,7 +27,7 @@ ASSETS = Path(__file__).resolve().parent / "assets"
 
 # ----------------------------------------------------------------- design tokens
 COLORS = {
-    "bg": "#0A0F1C", "surface": "#111A2C", "border": "#1E293B",
+    "bg": "#070B16", "surface": "#0E1526", "border": "#1C2740",
     "text": "#E2E8F0", "muted": "#94A3B8", "primary": "#3B82F6",
     "critical": "#EF4444", "high": "#F97316", "medium": "#EAB308", "low": "#22C55E",
     "success": "#10B981", "failure": "#EF4444",
@@ -68,7 +68,37 @@ ICONS = {
     "monitor": '<rect x="2" y="3" width="20" height="14" rx="2"/>'
                '<path d="M8 21h8"/><path d="M12 17v4"/>',
     "check": '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m22 4-10 10.01-3-3"/>',
+    # one icon per detection rule
+    "key": '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/>'
+           '<path d="m15.5 7.5 3 3L22 7l-3-3"/>',
+    "users": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>'
+             '<path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    "unlock": '<rect x="3" y="11" width="18" height="11" rx="2"/>'
+              '<path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
+    "lock": '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    "globe": '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/>'
+             '<path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10'
+             ' 15.3 15.3 0 0 1 4-10z"/>',
+    "user_plus": '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>'
+                 '<circle cx="8.5" cy="7" r="4"/><path d="M20 8v6"/><path d="M23 11h-6"/>',
+    "shield": '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'
+              '<path d="M12 8v4"/><path d="M12 16h.01"/>',
+    "crown": '<path d="m2 6 4 11h12l4-11-6 5-4-7-4 7z"/><path d="M6 21h12"/>',
+    "trash": '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>'
+             '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/>'
+             '<path d="M14 11v6"/>',
+    "radar": '<path d="M19.07 4.93A10 10 0 0 0 6.99 3.34"/><path d="M4 6h.01"/>'
+             '<path d="M2.29 9.62A10 10 0 1 0 21.31 8.35"/><path d="M16.24 7.76A6 6 0 1 0 8.23 16.67"/>'
+             '<path d="M12 18h.01"/><path d="M17.99 11.66A6 6 0 0 1 15.77 16.67"/>'
+             '<circle cx="12" cy="12" r="2"/><path d="m13.41 10.59 5.66-5.66"/>',
 }
+RULE_ICON = {
+    "brute_force": "key", "password_spray": "users", "success_after_failures": "unlock",
+    "locked_account_access": "lock", "account_lockout": "lock", "new_source_ip": "globe",
+    "account_created": "user_plus", "privileged_group_change": "shield",
+    "new_account_made_admin": "crown", "audit_log_cleared": "trash",
+}
+BRAND_MARK = (ASSETS / "icon.svg").read_text(encoding="utf-8").split("?>")[-1]
 
 
 def icon(name: str, size: int = 20) -> str:
@@ -79,78 +109,140 @@ def icon(name: str, size: int = 20) -> str:
 
 CSS = f"""
 <style>
-.block-container {{ padding-top: 2.2rem; padding-bottom: 3rem; max-width: 1480px; }}
+/* ---------- canvas ---------- */
+.stApp {{
+  background:
+    radial-gradient(1100px 520px at -5% -12%, rgba(34,211,238,.09), transparent 60%),
+    radial-gradient(900px 520px at 105% -15%, rgba(139,92,246,.11), transparent 60%),
+    {COLORS['bg']};
+}}
+.block-container {{ padding-top: 2rem; padding-bottom: 3rem; max-width: 1480px; }}
 [data-testid="stHeader"] {{ background: transparent; }}
-[data-testid="stSidebar"] {{ border-right: 1px solid {COLORS['border']}; }}
-h1, h2, h3 {{ letter-spacing: -0.01em; }}
+[data-testid="stSidebar"] {{ background: linear-gradient(180deg, #0B1324 0%, #070C18 100%);
+  border-right: 1px solid {COLORS['border']}; }}
+[data-testid="stSidebar"] h5 {{ color: #94A3B8; font-size: .72rem; text-transform: uppercase;
+  letter-spacing: .12em; margin-top: .6rem; }}
+h1, h2, h3 {{ letter-spacing: -0.015em; }}
+::-webkit-scrollbar {{ width: 10px; height: 10px; }}
+::-webkit-scrollbar-thumb {{ background: #1E2A44; border-radius: 10px; }}
 
 /* ---------- page header ---------- */
-.ms-header {{ display: flex; align-items: center; justify-content: space-between;
-  gap: 1rem; padding: 0 0 1.1rem; margin-bottom: 1.2rem;
-  border-bottom: 1px solid {COLORS['border']}; }}
-.ms-header h1 {{ font-size: 1.55rem; margin: 0; padding: 0; color: #F8FAFC; }}
-.ms-header p {{ margin: .2rem 0 0; color: {COLORS['muted']}; font-size: .9rem; }}
+.ms-header {{ position: relative; display: flex; align-items: center;
+  justify-content: space-between; gap: 1rem; padding: 0 0 1.2rem; margin-bottom: 1.4rem; }}
+.ms-header::after {{ content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+  background: linear-gradient(90deg, rgba(34,211,238,.55), rgba(59,130,246,.3) 35%,
+  rgba(139,92,246,.15) 70%, transparent); }}
+.ms-brand {{ display: flex; align-items: center; gap: 1rem; }}
+.ms-brand svg {{ width: 52px; height: 52px; flex: none;
+  filter: drop-shadow(0 0 16px rgba(59,130,246,.45)); }}
+.ms-eyebrow {{ color: #22D3EE; font-size: .68rem; font-weight: 700; letter-spacing: .2em;
+  text-transform: uppercase; }}
+.ms-header h1 {{ font-size: 1.65rem; margin: .1rem 0 0; padding: 0; line-height: 1.2;
+  background: linear-gradient(90deg, #F8FAFC 0%, #DBEAFE 60%, #C4B5FD 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; }}
+.ms-header p {{ margin: .25rem 0 0; color: {COLORS['muted']}; font-size: .86rem; }}
+.ms-pills {{ display: flex; gap: .5rem; flex-wrap: wrap; justify-content: flex-end; }}
 .ms-pill {{ display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap;
-  padding: .38rem .8rem; border-radius: 999px; font-size: .82rem; font-weight: 600;
-  border: 1px solid; }}
+  padding: .38rem .85rem; border-radius: 999px; font-size: .8rem; font-weight: 600;
+  border: 1px solid; backdrop-filter: blur(6px); }}
 .ms-pill.ok {{ color: #6EE7B7; background: rgba(16,185,129,.10); border-color: rgba(16,185,129,.35); }}
 .ms-pill.ko {{ color: #FCA5A5; background: rgba(239,68,68,.10); border-color: rgba(239,68,68,.35); }}
+.ms-pill.info {{ color: #BFDBFE; background: rgba(59,130,246,.10); border-color: rgba(59,130,246,.30); }}
 .ms-dot {{ width: 8px; height: 8px; border-radius: 50%; background: currentColor;
-  box-shadow: 0 0 0 0 currentColor; animation: ms-pulse 2s infinite; }}
+  animation: ms-pulse 2s infinite; }}
 @keyframes ms-pulse {{ 0% {{ box-shadow: 0 0 0 0 rgba(110,231,183,.6); }}
   70% {{ box-shadow: 0 0 0 7px rgba(110,231,183,0); }} 100% {{ box-shadow: 0 0 0 0 rgba(0,0,0,0); }} }}
 
+/* ---------- glass surfaces ---------- */
+.ms-kpi, .ms-alert, .ms-detail {{
+  background: linear-gradient(160deg, rgba(255,255,255,.045) 0%, rgba(255,255,255,.012) 100%),
+              {COLORS['surface']};
+  border: 1px solid rgba(148,163,184,.13); }}
+
 /* ---------- KPI cards ---------- */
-.ms-kpis {{ display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .9rem;
-  margin-bottom: 1.4rem; }}
+.ms-kpis {{ display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1rem;
+  margin-bottom: 1.6rem; }}
 @media (max-width: 1100px) {{ .ms-kpis {{ grid-template-columns: repeat(2, 1fr); }} }}
-.ms-kpi {{ position: relative; overflow: hidden; padding: 1rem 1.1rem;
-  background: linear-gradient(180deg, #131D31 0%, {COLORS['surface']} 100%);
-  border: 1px solid {COLORS['border']}; border-radius: 14px; }}
+.ms-kpi {{ position: relative; overflow: hidden; padding: 1.05rem 1.15rem; border-radius: 16px;
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }}
+.ms-kpi::before {{ content: ""; position: absolute; width: 170px; height: 170px;
+  right: -60px; top: -80px; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 26%, transparent),
+  transparent 70%); }}
 .ms-kpi::after {{ content: ""; position: absolute; inset: 0 0 auto 0; height: 2px;
-  background: var(--accent); opacity: .9; }}
-.ms-kpi .top {{ display: flex; align-items: center; justify-content: space-between; }}
-.ms-kpi .label {{ color: {COLORS['muted']}; font-size: .74rem; font-weight: 600;
-  text-transform: uppercase; letter-spacing: .07em; }}
-.ms-kpi .ico {{ display: grid; place-items: center; width: 34px; height: 34px;
-  border-radius: 10px; color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent); }}
-.ms-kpi .value {{ font-size: 2rem; font-weight: 700; color: #F8FAFC; line-height: 1.1;
-  margin-top: .45rem; font-variant-numeric: tabular-nums; }}
-.ms-kpi .sub {{ color: {COLORS['muted']}; font-size: .78rem; margin-top: .15rem; }}
+  background: linear-gradient(90deg, var(--accent), transparent); }}
+.ms-kpi:hover {{ transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 14px 34px -16px color-mix(in srgb, var(--accent) 70%, transparent); }}
+.ms-kpi .top {{ position: relative; display: flex; align-items: center;
+  justify-content: space-between; }}
+.ms-kpi .label {{ color: {COLORS['muted']}; font-size: .72rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .09em; }}
+.ms-kpi .ico {{ display: grid; place-items: center; width: 36px; height: 36px;
+  border-radius: 11px; color: var(--accent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 30%, transparent),
+  color-mix(in srgb, var(--accent) 8%, transparent));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }}
+.ms-kpi .value {{ position: relative; font-size: 2.15rem; font-weight: 750; color: #F8FAFC;
+  line-height: 1.1; margin-top: .5rem; font-variant-numeric: tabular-nums; }}
+.ms-kpi .sub {{ position: relative; color: {COLORS['muted']}; font-size: .78rem;
+  margin-top: .15rem; }}
 
 /* ---------- priority alert cards ---------- */
-.ms-section {{ display: flex; align-items: center; gap: .5rem; color: #CBD5E1;
-  font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em;
-  margin: .2rem 0 .7rem; }}
+.ms-section {{ display: flex; align-items: center; gap: .55rem; color: #CBD5E1;
+  font-size: .76rem; font-weight: 800; text-transform: uppercase; letter-spacing: .12em;
+  margin: .3rem 0 .8rem; }}
+.ms-section svg {{ color: #22D3EE; }}
 .ms-alerts {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: .8rem; margin-bottom: 1.2rem; }}
-.ms-alert {{ padding: .85rem 1rem; border-radius: 12px; background: {COLORS['surface']};
-  border: 1px solid {COLORS['border']}; border-left: 3px solid var(--sev); }}
-.ms-alert .head {{ display: flex; align-items: center; gap: .55rem; margin-bottom: .35rem; }}
-.ms-badge {{ font-size: .68rem; font-weight: 700; letter-spacing: .06em; padding: .14rem .5rem;
+  gap: .9rem; margin-bottom: 1.4rem; }}
+.ms-alert {{ position: relative; overflow: hidden; padding: .95rem 1.05rem; border-radius: 14px;
+  border-left: 3px solid var(--sev); }}
+.ms-alert::before {{ content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--sev) 10%, transparent), transparent 45%);
+  pointer-events: none; }}
+.ms-alert .head, .ms-detail .head {{ position: relative; display: flex; align-items: center;
+  gap: .6rem; margin-bottom: .45rem; }}
+.ms-rico {{ display: grid; place-items: center; width: 30px; height: 30px; flex: none;
+  border-radius: 9px; color: var(--sev);
+  background: color-mix(in srgb, var(--sev) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sev) 35%, transparent); }}
+.ms-badge {{ font-size: .64rem; font-weight: 800; letter-spacing: .08em; padding: .16rem .5rem;
   border-radius: 6px; color: var(--sev);
   background: color-mix(in srgb, var(--sev) 15%, transparent); }}
-.ms-alert .rule {{ font-weight: 600; color: #F1F5F9; font-size: .92rem; }}
-.ms-alert .desc {{ color: #CBD5E1; font-size: .85rem; line-height: 1.4; }}
-.ms-alert .meta {{ color: {COLORS['muted']}; font-size: .76rem; margin-top: .45rem;
-  font-family: Consolas, 'Cascadia Mono', monospace; }}
+.ms-alert .rule, .ms-detail .rule {{ font-weight: 650; color: #F1F5F9; font-size: .93rem; }}
+.ms-alert .desc {{ position: relative; color: #CBD5E1; font-size: .85rem; line-height: 1.45; }}
+.ms-alert .meta {{ position: relative; color: {COLORS['muted']}; font-size: .74rem;
+  margin-top: .5rem; font-family: Consolas, 'Cascadia Mono', monospace; }}
 
 /* ---------- widgets ---------- */
-[data-testid="stTabs"] [role="tab"] {{ padding: .5rem .9rem; }}
-[data-testid="stTabs"] [role="tab"] p {{ font-weight: 600; }}
-[data-testid="stForm"] {{ background: {COLORS['surface']}; border-radius: 14px; }}
-.ms-detail {{ padding: 1rem 1.1rem; border-radius: 12px; background: {COLORS['surface']};
-  border: 1px solid {COLORS['border']}; border-left: 3px solid var(--sev); }}
-.ms-detail .desc {{ color: #E2E8F0; margin: .5rem 0 .8rem; line-height: 1.45; }}
-.ms-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem 1rem; }}
-.ms-grid .k {{ color: {COLORS['muted']}; font-size: .7rem; text-transform: uppercase;
-  letter-spacing: .06em; }}
-.ms-grid .v {{ color: #F1F5F9; font-size: .88rem; font-family: Consolas, monospace;
+[data-testid="stTabs"] [role="tab"] {{ padding: .55rem .95rem; }}
+[data-testid="stTabs"] [role="tab"] p {{ font-weight: 650; }}
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] p {{ color: #E0F2FE; }}
+[data-baseweb="tab-highlight"] {{ background: linear-gradient(90deg, #22D3EE, #8B5CF6) !important;
+  height: 2px !important; }}
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] {{
+  background: linear-gradient(90deg, #2563EB 0%, #6D28D9 100%); border: 0;
+  box-shadow: 0 8px 22px -10px rgba(99,102,241,.8); }}
+[data-testid="stBaseButton-primary"]:hover, [data-testid="stBaseButton-primaryFormSubmit"]:hover {{
+  filter: brightness(1.12); border: 0; }}
+[data-testid="stForm"], [data-testid="stVerticalBlockBorderWrapper"] {{
+  background: linear-gradient(160deg, rgba(255,255,255,.035), rgba(255,255,255,.008));
+  border-radius: 16px; }}
+[data-testid="stDataFrame"] {{ border-radius: 12px; overflow: hidden; }}
+.ms-detail {{ position: relative; padding: 1.05rem 1.15rem; border-radius: 14px;
+  border-left: 3px solid var(--sev); }}
+.ms-detail .desc {{ color: #E2E8F0; margin: .2rem 0 .9rem; line-height: 1.5; }}
+.ms-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem 1rem; }}
+.ms-grid .k {{ color: {COLORS['muted']}; font-size: .68rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .08em; }}
+.ms-grid .v {{ color: #F1F5F9; font-size: .86rem; font-family: Consolas, monospace;
   overflow-wrap: anywhere; }}
-.ms-note {{ margin-top: .8rem; padding: .6rem .8rem; border-radius: 8px; font-size: .85rem;
+.ms-grid a {{ color: #67E8F9; }}
+.ms-note {{ margin-top: .9rem; padding: .65rem .85rem; border-radius: 10px; font-size: .85rem;
   background: rgba(59,130,246,.08); border: 1px solid rgba(59,130,246,.25); color: #CBD5E1; }}
-.ms-footer {{ color: #475569; font-size: .75rem; text-align: center; margin-top: 2rem; }}
+.ms-footer {{ display: flex; align-items: center; justify-content: center; gap: .5rem;
+  color: #475569; font-size: .75rem; margin-top: 2.2rem; }}
+.ms-footer svg {{ width: 16px; height: 16px; opacity: .7; }}
 </style>
 """
 
@@ -217,13 +309,16 @@ api = Api(server, api_key)
 
 
 def header(online: bool, version: str | None = None):
-    pill = (f'<span class="ms-pill ok"><span class="ms-dot"></span>Server online · v{version}</span>'
-            if online else '<span class="ms-pill ko">● Server offline</span>')
+    status = (f'<span class="ms-pill ok"><span class="ms-dot"></span>Live · v{version}</span>'
+              if online else '<span class="ms-pill ko">● Server offline</span>')
+    pills = (f'<div class="ms-pills"><span class="ms-pill info">{icon("radar", 14)}'
+             f'{html.escape(time_range)}</span>{status}</div>')
     st.markdown(
-        f'<div class="ms-header"><div><h1>Security Operations Center</h1>'
-        f'<p>Windows security monitoring · {html.escape(time_range)} · '
-        f'updated {utc_now()[11:19]} UTC</p></div>{pill}</div>',
-        unsafe_allow_html=True)
+        f'<div class="ms-header"><div class="ms-brand">{BRAND_MARK}<div>'
+        f'<div class="ms-eyebrow">Mini-SIEM · SOC console</div>'
+        f'<h1>Security Operations Center</h1>'
+        f'<p>Windows security monitoring · updated {utc_now()[11:19]} UTC</p></div></div>'
+        f'{pills}</div>', unsafe_allow_html=True)
 
 
 def load_data():
@@ -291,12 +386,13 @@ def priority_alerts(alerts: pd.DataFrame):
         target = e(a.src_ip) if pd.notna(a.src_ip) else e(a.user)
         cards.append(
             f'<div class="ms-alert" style="--sev:{COLORS[a.severity]}"><div class="head">'
-            f'<span class="ms-badge">{a.severity.upper()}</span>'
-            f'<span class="rule">{e(rule_label(a.rule))}</span></div>'
+            f'<span class="ms-rico">{icon(RULE_ICON.get(a.rule, "triangle"), 16)}</span>'
+            f'<span class="rule">{e(rule_label(a.rule))}</span>'
+            f'<span class="ms-badge" style="margin-left:auto">{a.severity.upper()}</span></div>'
             f'<div class="desc">{e(a.description)}</div>'
             f'<div class="meta">{e(a.host)} · {target} · {a.count} events · {e(a.mitre)}'
             f' · {e(a.last_seen)[11:19]}</div></div>')
-    st.markdown(f'<div class="ms-section">{icon("octagon", 15)} Needs attention</div>'
+    st.markdown(f'<div class="ms-section">{icon("radar", 15)} Needs attention</div>'
                 f'<div class="ms-alerts">{"".join(cards)}</div>', unsafe_allow_html=True)
 
 
@@ -385,8 +481,10 @@ def investigate(alerts: pd.DataFrame):
     with left:
         st.markdown(
             f'<div class="ms-detail" style="--sev:{COLORS[a["severity"]]}"><div class="head">'
-            f'<span class="ms-badge" style="--sev:{COLORS[a["severity"]]}">'
-            f'{a["severity"].upper()}</span> <b>{e(rule_label(a["rule"]))}</b></div>'
+            f'<span class="ms-rico">{icon(RULE_ICON.get(a["rule"], "triangle"), 16)}</span>'
+            f'<span class="rule">{e(rule_label(a["rule"]))}</span>'
+            f'<span class="ms-badge" style="margin-left:auto">{a["severity"].upper()}</span>'
+            f'</div>'
             f'<div class="desc">{e(a["description"])}</div><div class="ms-grid">{grid}</div>'
             f'{note}</div>', unsafe_allow_html=True)
         try:
@@ -603,8 +701,8 @@ def live():
         events_view(events)
     with tab_rules:
         rules_view()
-    st.markdown(f'<div class="ms-footer">Mini-SIEM v{__version__} · '
-                f'detections mapped to MITRE ATT&amp;CK</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="ms-footer">{BRAND_MARK}<span>Mini-SIEM v{__version__} · '
+                f'detections mapped to MITRE ATT&amp;CK</span></div>', unsafe_allow_html=True)
 
 
 live()
