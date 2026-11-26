@@ -1,0 +1,25 @@
+# Mini-SIEM dashboard theme (dark SOC style)
+[theme]
+base = "dark"
+primaryColor = "#3B82F6"
+backgroundColor = "#0A0F1C"
+secondaryBackgroundColor = "#111A2C"
+textColor = "#E2E8F0"
+linkColor = "#60A5FA"
+borderColor = "#1E293B"
+dataframeHeaderBackgroundColor = "#0F1729"
+showWidgetBorder = true
+baseRadius = "10px"
+font = "'Segoe UI', 'Inter', system-ui, sans-serif"
+headingFontWeights = [700, 650]
+chartCategoricalColors = ["#3B82F6", "#EF4444", "#10B981", "#F59E0B", "#A855F7", "#06B6D4"]
+
+[theme.sidebar]
+backgroundColor = "#0D1426"
+borderColor = "#1E293B"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

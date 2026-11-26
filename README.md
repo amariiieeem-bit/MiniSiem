@@ -15,6 +15,8 @@ lève des **alertes mappées sur MITRE ATT&CK**, visibles et triables dans un da
 └──────────────────┘                 └───────────────────────────┘
 ```
 
+![Dashboard SOC](docs/dashboard.png)
+
 ## Fonctionnalités
 
 - **Collecte** des ouvertures de session réussies (4624) et échouées (4625), avec

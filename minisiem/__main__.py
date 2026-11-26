@@ -33,7 +33,8 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
            "--server.port", str(args.port), "--server.headless", "true",
            "--browser.gatherUsageStats", "false"]
     try:
-        return subprocess.call(cmd, env=env)
+        # cwd = project root so Streamlit picks up .streamlit/config.toml (theme)
+        return subprocess.call(cmd, env=env, cwd=PROJECT_ROOT)
     except KeyboardInterrupt:
         return 0
 
