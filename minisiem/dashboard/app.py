@@ -38,7 +38,20 @@ STATUS_COLOR = {"open": "#F87171", "acknowledged": "#FBBF24", "resolved": "#6474
 RULE_LABEL = {"brute_force": "Brute Force", "password_spray": "Password Spray",
               "success_after_failures": "Success After Failures",
               "locked_account_access": "Locked Account Access",
-              "new_source_ip": "New Source IP"}
+              "new_source_ip": "New Source IP", "account_lockout": "Account Lockout",
+              "account_created": "Account Created",
+              "privileged_group_change": "Privileged Group Change",
+              "new_account_made_admin": "New Account Made Admin",
+              "audit_log_cleared": "Audit Log Cleared"}
+EVENT_LABEL = {"login_success": "✓ Logon success", "login_failure": "✕ Logon failed",
+               "account_lockout": "⊘ Account locked out", "account_created": "＋ Account created",
+               "account_deleted": "－ Account deleted", "group_member_added": "↑ Added to group",
+               "audit_log_cleared": "⚠ Audit log cleared"}
+EVENT_COLOR = {"login_success": "#10B981", "login_failure": "#EF4444",
+               "account_lockout": "#F97316", "account_created": "#EAB308",
+               "account_deleted": "#94A3B8", "group_member_added": "#A855F7",
+               "audit_log_cleared": "#EF4444"}
+LOGON_TYPES = ("login_success", "login_failure")
 RANGES = {"Last hour": 3600, "Last 24 hours": 86400, "Last 7 days": 7 * 86400,
           "All time": None}
 
@@ -127,6 +140,16 @@ h1, h2, h3 {{ letter-spacing: -0.01em; }}
 [data-testid="stTabs"] [role="tab"] {{ padding: .5rem .9rem; }}
 [data-testid="stTabs"] [role="tab"] p {{ font-weight: 600; }}
 [data-testid="stForm"] {{ background: {COLORS['surface']}; border-radius: 14px; }}
+.ms-detail {{ padding: 1rem 1.1rem; border-radius: 12px; background: {COLORS['surface']};
+  border: 1px solid {COLORS['border']}; border-left: 3px solid var(--sev); }}
+.ms-detail .desc {{ color: #E2E8F0; margin: .5rem 0 .8rem; line-height: 1.45; }}
+.ms-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem 1rem; }}
+.ms-grid .k {{ color: {COLORS['muted']}; font-size: .7rem; text-transform: uppercase;
+  letter-spacing: .06em; }}
+.ms-grid .v {{ color: #F1F5F9; font-size: .88rem; font-family: Consolas, monospace;
+  overflow-wrap: anywhere; }}
+.ms-note {{ margin-top: .8rem; padding: .6rem .8rem; border-radius: 8px; font-size: .85rem;
+  background: rgba(59,130,246,.08); border: 1px solid rgba(59,130,246,.25); color: #CBD5E1; }}
 .ms-footer {{ color: #475569; font-size: .75rem; text-align: center; margin-top: 2rem; }}
 </style>
 """
@@ -155,7 +178,8 @@ class Api:
     def _request(self, method: str, path: str, params: dict | None = None,
                  body: dict | None = None):
         query = "?" + urllib.parse.urlencode({k: v for k, v in (params or {}).items()
-                                              if v is not None}) if params else ""
+                                              if v is not None and k != "_text"}) \
+            if params else ""
         headers = {"Content-Type": "application/json"}
         if self.key:
             headers["X-API-Key"] = self.key
@@ -163,10 +187,14 @@ class Api:
                                      headers=headers,
                                      data=json.dumps(body).encode() if body else None)
         with urllib.request.urlopen(req, timeout=5) as resp:
-            return json.load(resp)
+            raw = resp.read()
+        return raw.decode("utf-8-sig") if params and params.get("_text") else json.loads(raw)
 
     def get(self, path: str, **params):
         return self._request("GET", path, params)
+
+    def get_text(self, path: str, **params) -> str:
+        return self._request("GET", path, {**params, "_text": True})
 
     def patch(self, path: str, body: dict):
         return self._request("PATCH", path, body=body)
@@ -193,7 +221,7 @@ def header(online: bool, version: str | None = None):
             if online else '<span class="ms-pill ko">● Server offline</span>')
     st.markdown(
         f'<div class="ms-header"><div><h1>Security Operations Center</h1>'
-        f'<p>Windows authentication monitoring · {html.escape(time_range)} · '
+        f'<p>Windows security monitoring · {html.escape(time_range)} · '
         f'updated {utc_now()[11:19]} UTC</p></div>{pill}</div>',
         unsafe_allow_html=True)
 
@@ -277,6 +305,15 @@ def alerts_view(alerts: pd.DataFrame):
         st.success("No alerts in this time range: everything looks normal.",
                    icon=":material/verified_user:")
         return
+    left, right = st.columns([4, 1], vertical_alignment="center")
+    left.caption(f"{len(alerts)} alert(s), most severe first")
+    try:
+        right.download_button(
+            "Export CSV", api.get_text("/api/v1/alerts/export.csv"),
+            file_name=f"minisiem-alerts-{utc_now()[:10]}.csv", mime="text/csv",
+            icon=":material/download:", width="stretch")
+    except (OSError, ValueError):
+        right.caption("Export unavailable")
     view = alerts.copy()
     view["_rank"] = view["severity"].map(SEVERITY_RANK)
     view = view.sort_values(["_rank", "last_seen"], ascending=[True, False])
@@ -290,9 +327,9 @@ def alerts_view(alerts: pd.DataFrame):
     view["first_seen"] = view["first_seen"].map(pretty_ts)
     view["last_seen"] = view["last_seen"].map(pretty_ts)
     cols = ["id", "severity", "status", "rule", "mitre", "host", "src_ip", "user",
-            "count", "first_seen", "last_seen", "description"]
+            "count", "first_seen", "last_seen", "assignee", "description"]
     view = view[cols].reset_index(drop=True)
-    view[["src_ip", "user"]] = view[["src_ip", "user"]].fillna("—")
+    view[["src_ip", "user", "assignee"]] = view[["src_ip", "user", "assignee"]].fillna("—")
     sev_raw, status_raw = sev_raw.reset_index(drop=True), status_raw.reset_index(drop=True)
 
     styled = (view.style
@@ -312,33 +349,94 @@ def alerts_view(alerts: pd.DataFrame):
                 "MITRE", display_text=r"techniques/([^/]+(?:/\d+)?)/$", width="small"),
             "host": "Host", "src_ip": "Source IP", "user": "User",
             "count": st.column_config.NumberColumn("Events", width="small"),
-            "first_seen": "First seen", "last_seen": "Last seen",
+            "first_seen": "First seen", "last_seen": "Last seen", "assignee": "Assignee",
             "description": st.column_config.TextColumn("Description", width="large"),
         },
     )
+    investigate(alerts)
 
-    with st.form("triage", border=True):
+
+def investigate(alerts: pd.DataFrame):
+    """Alert details, the events behind it, and the triage form."""
+    st.markdown(f'<div class="ms-section">{icon("check", 15)} Investigate &amp; triage</div>',
+                unsafe_allow_html=True)
+    ordered = (alerts.assign(_r=alerts["severity"].map(SEVERITY_RANK))
+               .sort_values(["_r", "last_seen"], ascending=[True, False]))
+    labels = {int(r.id): f"#{r.id} · {r.severity.upper()} · {rule_label(r.rule)} · {r.host}"
+                         f" · {r.src_ip if pd.notna(r.src_ip) else r.user}"
+              for r in ordered.itertuples()}
+    alert_id = st.selectbox("Alert", list(labels), format_func=labels.get,
+                            key="investigate_alert", label_visibility="collapsed")
+    a = alerts[alerts["id"] == alert_id].iloc[0]
+    e = lambda v: html.escape(str(v)) if pd.notna(v) and v != "" else "—"  # noqa: E731
+    mitre = e(a["mitre"])
+    mitre_link = (f'<a href="https://attack.mitre.org/techniques/{mitre.replace(".", "/")}/"'
+                  f' target="_blank">{mitre}</a>' if pd.notna(a["mitre"]) else "—")
+    fields = [("Host", e(a["host"])), ("Source IP", e(a["src_ip"])), ("User", e(a["user"])),
+              ("MITRE", mitre_link), ("First seen", e(pretty_ts(a["first_seen"]))),
+              ("Last seen", e(pretty_ts(a["last_seen"]))), ("Events", e(a["count"])),
+              ("Status / owner", f'{STATUS_LABEL[a["status"]]} · {e(a.get("assignee"))}')]
+    grid = "".join(f'<div><div class="k">{k}</div><div class="v">{v}</div></div>'
+                   for k, v in fields)
+    note = (f'<div class="ms-note"><b>Note</b> · {e(a.get("note"))}</div>'
+            if pd.notna(a.get("note")) and a.get("note") else "")
+
+    left, right = st.columns([2, 1], gap="medium")
+    with left:
+        st.markdown(
+            f'<div class="ms-detail" style="--sev:{COLORS[a["severity"]]}"><div class="head">'
+            f'<span class="ms-badge" style="--sev:{COLORS[a["severity"]]}">'
+            f'{a["severity"].upper()}</span> <b>{e(rule_label(a["rule"]))}</b></div>'
+            f'<div class="desc">{e(a["description"])}</div><div class="ms-grid">{grid}</div>'
+            f'{note}</div>', unsafe_allow_html=True)
+        try:
+            evidence = pd.DataFrame(api.get(f"/api/v1/alerts/{alert_id}/events"))
+        except (OSError, ValueError) as err:
+            st.error(f"Cannot load the alert's events: {err}")
+            evidence = pd.DataFrame()
+        if not evidence.empty:
+            st.caption(f"Evidence · {len(evidence)} event(s) behind this alert")
+            st.dataframe(events_table(evidence), width="stretch", hide_index=True,
+                         height=min(36 * (len(evidence) + 1) + 4, 300),
+                         column_config=EVENT_COLUMNS_CONFIG)
+
+    with right, st.form(f"triage_{alert_id}", border=True):
         st.markdown("**:material/assignment_turned_in: Triage**")
-        c1, c2, c3 = st.columns([3, 2, 1], vertical_alignment="bottom")
-        labels = {int(r.id): f"#{r.id} · {r.severity.upper()} · {rule_label(r.rule)} · {r.host}"
-                             f" · {r.src_ip if pd.notna(r.src_ip) else r.user}"
-                  for r in alerts.itertuples()}
-        alert_id = c1.selectbox("Alert", list(labels), format_func=labels.get)
-        new_status = c2.selectbox("New status", ["acknowledged", "resolved", "open"],
+        statuses = ["open", "acknowledged", "resolved"]
+        new_status = st.selectbox("Status", statuses, index=statuses.index(a["status"]),
                                   format_func=STATUS_LABEL.get)
-        if c3.form_submit_button("Apply", type="primary", icon=":material/check:",
+        assignee = st.text_input("Assignee", a.get("assignee") or "",
+                                 placeholder="e.g. analyst1")
+        note_text = st.text_area("Analyst note", a.get("note") or "", height=110,
+                                 placeholder="Actions taken, conclusion...")
+        if st.form_submit_button("Save", type="primary", icon=":material/check:",
                                  width="stretch"):
             try:
-                api.patch(f"/api/v1/alerts/{alert_id}", {"status": new_status})
-                st.toast(f"Alert #{alert_id} → {STATUS_LABEL[new_status]}",
+                api.patch(f"/api/v1/alerts/{alert_id}",
+                          {"status": new_status, "assignee": assignee.strip() or None,
+                           "note": note_text.strip() or None})
+                st.toast(f"Alert #{alert_id} saved · {STATUS_LABEL[new_status]}",
                          icon=":material/check_circle:")
             except (OSError, ValueError) as err:
                 st.error(f"Update failed: {err}")
 
 
-def activity_view(events: pd.DataFrame):
-    if events.empty:
+def activity_view(all_events: pd.DataFrame):
+    if all_events.empty:
         st.info("No events in this time range.", icon=":material/info:")
+        return
+    changes = all_events[~all_events["event_type"].isin(LOGON_TYPES)]
+    if not changes.empty:
+        with st.container(border=True):
+            st.markdown(f"**:material/manage_accounts: Account &amp; audit changes** "
+                        f"<span style='color:{COLORS['muted']}'>· {len(changes)}</span>",
+                        unsafe_allow_html=True)
+            st.dataframe(events_table(changes.sort_values("timestamp", ascending=False)),
+                         width="stretch", hide_index=True,
+                         height=min(36 * (len(changes) + 1) + 4, 250),
+                         column_config=EVENT_COLUMNS_CONFIG)
+    events = all_events[all_events["event_type"].isin(LOGON_TYPES)]
+    if events.empty:
         return
     span = events["timestamp"].max() - events["timestamp"].min()
     freq = "1min" if span <= pd.Timedelta(hours=3) else (
@@ -356,7 +454,7 @@ def activity_view(events: pd.DataFrame):
                 cornerRadiusTopLeft=3, cornerRadiusTopRight=3,
                 size=max(4, min(36, 900 // max(per_bucket["timestamp"].nunique(), 1))))
             .encode(
-                x=alt.X("timestamp:T", title="Time (UTC)", scale=alt.Scale(type="utc"),
+                x=alt.X("timestamp:T", title="Time (UTC)", scale=alt.Scale(type="utc", padding=28),
                         axis=alt.Axis(format="%H:%M", labelAngle=0)),
                 y=alt.Y("count:Q", title="Logons", stack=True),
                 color=alt.Color("event_type:N", title=None,
@@ -395,12 +493,44 @@ def activity_view(events: pd.DataFrame):
         top("reason", "Failure reasons", "#A855F7", "report")
 
 
+EVENT_COLUMNS_CONFIG = {
+    "timestamp": st.column_config.TextColumn("Time (UTC)"),
+    "host": "Host", "event_type": "Event", "user": "User", "src_ip": "Source IP",
+    "subject_user": "Actor", "target": "Target", "reason": "Failure reason",
+    "logon_type": st.column_config.NumberColumn("Logon type", width="small"),
+    "raw_id": st.column_config.NumberColumn("Event ID", width="small", format="%d"),
+}
+
+
+def events_table(events: pd.DataFrame, drop_empty: bool = True):
+    """Readable, colour-coded view of an events DataFrame (any event type).
+    Columns with no value at all (e.g. logon type for account events) are hidden."""
+    view = events.copy()
+    for col in EVENT_COLUMNS_CONFIG:
+        if col not in view:
+            view[col] = None
+    keep = [c for c in EVENT_COLUMNS_CONFIG
+            if not drop_empty or c in ("timestamp", "host", "event_type") or view[c].notna().any()]
+    view = view[keep].reset_index(drop=True)
+    view["timestamp"] = view["timestamp"].map(
+        lambda t: t.strftime("%Y-%m-%d %H:%M:%S") if hasattr(t, "strftime") else pretty_ts(t))
+    kinds = view["event_type"].copy()
+    view["event_type"] = view["event_type"].map(lambda k: EVENT_LABEL.get(k, k))
+    text_cols = [c for c in ("host", "user", "src_ip", "subject_user", "target", "reason")
+                 if c in view]
+    view[text_cols] = view[text_cols].astype(object).where(view[text_cols].notna(), "—")
+    return view.style.apply(
+        lambda s: [f"color: {EVENT_COLOR.get(k, COLORS['text'])}; font-weight: 600"
+                   for k in kinds], subset=["event_type"])
+
+
 def events_view(events: pd.DataFrame):
     if events.empty:
         st.info("No events in this time range.", icon=":material/info:")
         return
     c1, c2, c3 = st.columns(3)
-    kind = c1.multiselect(":material/category: Type", sorted(events["event_type"].unique()))
+    kind = c1.multiselect(":material/category: Type", sorted(events["event_type"].unique()),
+                          format_func=lambda k: EVENT_LABEL.get(k, k))
     hosts = c2.multiselect(":material/computer: Host", sorted(events["host"].dropna().unique()))
     search = c3.text_input(":material/search: Search user / IP", "")
     view = events
@@ -413,28 +543,8 @@ def events_view(events: pd.DataFrame):
         view = view[view["user"].fillna("").str.lower().str.contains(s, regex=False)
                     | view["src_ip"].fillna("").str.contains(s, regex=False)]
     st.caption(f"{len(view)} event(s)")
-    view = view.sort_values("timestamp", ascending=False)[
-        ["timestamp", "host", "event_type", "user", "src_ip", "logon_type", "reason",
-         "raw_id"]].reset_index(drop=True)
-    view[["user", "src_ip", "reason"]] = view[["user", "src_ip", "reason"]].fillna("—")
-    kinds = view["event_type"].copy()
-    view["event_type"] = view["event_type"].map(
-        {"login_failure": "✕ Failed", "login_success": "✓ Success"})
-    styled = view.style.apply(
-        lambda s: [f"color: {COLORS['failure' if k == 'login_failure' else 'success']};"
-                   f" font-weight: 600" for k in kinds], subset=["event_type"]
-    ).format(na_rep="—", subset=["host", "user", "src_ip", "reason"])
-    st.dataframe(
-        styled, width="stretch", hide_index=True,
-        column_config={
-            "timestamp": st.column_config.DatetimeColumn("Time (UTC)",
-                                                         format="YYYY-MM-DD HH:mm:ss"),
-            "host": "Host", "event_type": "Result", "user": "User", "src_ip": "Source IP",
-            "logon_type": st.column_config.NumberColumn("Logon type", width="small"),
-            "reason": "Failure reason",
-            "raw_id": st.column_config.NumberColumn("Event ID", width="small", format="%d"),
-        },
-    )
+    st.dataframe(events_table(view.sort_values("timestamp", ascending=False)),
+                 width="stretch", hide_index=True, column_config=EVENT_COLUMNS_CONFIG)
 
 
 def rules_view():

@@ -35,5 +35,27 @@ jobs:
           python -m minisiem server &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/health && break; sleep 1; done
           python -m minisiem simulate --delay 0
-          alerts=$(curl -sf -H "X-API-Key: ci-key" http://127.0.0.1:8000/api/v1/alerts)
-          echo "$alerts" | python -c "import json,sys; a=json.load(sys.stdin); print(len(a),'alerts'); assert len(a)==5"
+          curl -sf -H "X-API-Key: ci-key" http://127.0.0.1:8000/api/v1/alerts > alerts.json
+          python - <<'EOF'
+          import json
+          rules = {a["rule"] for a in json.load(open("alerts.json"))}
+          expected = {"brute_force", "success_after_failures", "password_spray",
+                      "account_lockout", "locked_account_access", "new_source_ip",
+                      "account_created", "privileged_group_change",
+                      "new_account_made_admin", "audit_log_cleared"}
+          print(sorted(rules))
+          assert expected <= rules, f"missing: {expected - rules}"
+          EOF
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t minisiem:ci .
+      - name: Start and check health
+        run: |
+          docker run -d --name siem -e MINISIEM_API_KEY=ci-key -p 8000:8000 minisiem:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/health && exit 0; sleep 1; done
+          docker logs siem; exit 1

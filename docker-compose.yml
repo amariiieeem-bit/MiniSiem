@@ -1,0 +1,35 @@
+# Usage:  set MINISIEM_API_KEY in .env, then  docker compose up -d --build
+# Dashboard: http://localhost:8501   API docs: http://localhost:8000/docs
+services:
+  server:
+    build: .
+    image: minisiem:latest
+    restart: unless-stopped
+    environment:
+      MINISIEM_API_KEY: ${MINISIEM_API_KEY:?Set MINISIEM_API_KEY in .env}
+      MINISIEM_RETENTION_DAYS: ${MINISIEM_RETENTION_DAYS:-90}
+      MINISIEM_ALLOWLIST_IPS: ${MINISIEM_ALLOWLIST_IPS:-}
+      MINISIEM_WEBHOOK_URL: ${MINISIEM_WEBHOOK_URL:-}
+      MINISIEM_WEBHOOK_MIN_SEVERITY: ${MINISIEM_WEBHOOK_MIN_SEVERITY:-high}
+    volumes:
+      - siem-data:/app/data
+    ports:
+      - "8000:8000"
+
+  dashboard:
+    image: minisiem:latest
+    restart: unless-stopped
+    command: ["python", "-m", "minisiem", "dashboard", "--port", "8501"]
+    environment:
+      MINISIEM_API_KEY: ${MINISIEM_API_KEY}
+      MINISIEM_SERVER_URL: http://server:8000
+    healthcheck:
+      disable: true
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - "8501:8501"
+
+volumes:
+  siem-data:

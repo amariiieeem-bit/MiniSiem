@@ -8,8 +8,10 @@ continues within ``alert_gap_seconds``.
 """
 from __future__ import annotations
 
+import ipaddress
 import logging
 import sqlite3
+from functools import lru_cache
 from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
@@ -20,6 +22,17 @@ log = logging.getLogger(__name__)
 
 SEVERITY_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+# Group names (English and French Windows) whose membership grants high privileges
+PRIVILEGED_GROUPS = {
+    "administrators", "administrateurs",
+    "domain admins", "admins du domaine",
+    "enterprise admins", "administrateurs de l'entreprise",
+    "schema admins", "administrateurs du schéma",
+    "backup operators", "opérateurs de sauvegarde",
+    "remote desktop users", "utilisateurs du bureau à distance",
+}
+NEW_ACCOUNT_LOOKBACK = 24 * 3600  # an account this young being made admin is suspicious
 
 
 @dataclass
@@ -59,8 +72,41 @@ RULES: dict[str, RuleInfo] = {
                  "Repeated attempts on a locked account"),
         RuleInfo("new_source_ip", "low", "T1078",
                  "Successful login for a user from an IP never seen for that user"),
+        RuleInfo("account_lockout", "medium", "T1110",
+                 "An account was locked out after too many failed logons"),
+        RuleInfo("account_created", "medium", "T1136.001",
+                 "A new user account was created"),
+        RuleInfo("privileged_group_change", "high", "T1098",
+                 "An account was added to a privileged group (e.g. Administrators)"),
+        RuleInfo("new_account_made_admin", "critical", "T1136.001",
+                 "A recently created account was added to a privileged group: persistence"),
+        RuleInfo("audit_log_cleared", "critical", "T1070.001",
+                 "The Security audit log was cleared: an attacker may be hiding traces"),
     )
 }
+
+
+@lru_cache(maxsize=32)
+def _networks(entries: tuple[str, ...]) -> tuple:
+    nets = []
+    for entry in entries:
+        try:
+            nets.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError:
+            log.warning("Ignoring invalid allowlist entry %r", entry)
+    return tuple(nets)
+
+
+def is_allowlisted(ip: str | None, cfg: Settings) -> bool:
+    """True if `ip` is in MINISIEM_ALLOWLIST_IPS (single IPs or CIDR ranges)."""
+    if not ip or not cfg.allowlist_ips:
+        return False
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return any(addr.version == net.version and addr in net
+               for net in _networks(cfg.allowlist_ips))
 
 
 # --------------------------------------------------------------------------- #
@@ -141,8 +187,8 @@ def rule_locked_account(conn: sqlite3.Connection, cfg: Settings, event) -> list[
 
 
 def rule_new_source_ip(conn: sqlite3.Connection, cfg: Settings, event) -> list[Finding]:
-    if (event.event_type != "login_success" or not event.user
-            or not event.src_ip or event.src_ip in LOOPBACK):
+    if (event.event_type != "login_success" or not event.user or not event.src_ip
+            or event.src_ip in LOOPBACK or is_allowlisted(event.src_ip, cfg)):
         return []
     row = conn.execute(
         "SELECT SUM(src_ip=?) AS same, SUM(src_ip IS NOT NULL AND src_ip<>?) AS other "
@@ -163,11 +209,85 @@ def rule_new_source_ip(conn: sqlite3.Connection, cfg: Settings, event) -> list[F
     )]
 
 
+def _single_event_finding(rule: str, event, description: str, event_type: str,
+                          user: str | None = None) -> Finding:
+    info = RULES[rule]
+    return Finding(info.name, info.severity, event.host, None, user,
+                   event.timestamp, event.timestamp, 1, description, info.mitre,
+                   {"host": event.host, **({"user": user} if user else {})}, (event_type,))
+
+
+def rule_account_lockout(conn: sqlite3.Connection, cfg: Settings, event) -> list[Finding]:
+    if event.event_type != "account_lockout" or not event.user:
+        return []
+    origin = f" (failed logons came from {event.target})" if event.target else ""
+    return [_single_event_finding(
+        "account_lockout", event,
+        f"Account '{event.user}' was locked out on {event.host}{origin}",
+        "account_lockout", user=event.user)]
+
+
+def rule_account_created(conn: sqlite3.Connection, cfg: Settings, event) -> list[Finding]:
+    if event.event_type != "account_created" or not event.user:
+        return []
+    by = f" by '{event.subject_user}'" if event.subject_user else ""
+    return [_single_event_finding(
+        "account_created", event,
+        f"New account '{event.user}' created on {event.host}{by}",
+        "account_created", user=event.user)]
+
+
+def rule_privileged_group(conn: sqlite3.Connection, cfg: Settings, event) -> list[Finding]:
+    if (event.event_type != "group_member_added" or not event.target
+            or event.target.lower() not in PRIVILEGED_GROUPS):
+        return []
+    member = event.user or event.user_sid or "unknown"
+    by = f" by '{event.subject_user}'" if event.subject_user else ""
+    findings = [_single_event_finding(
+        "privileged_group_change", event,
+        f"'{member}' was added to privileged group '{event.target}' on {event.host}{by}",
+        "group_member_added", user=member)]
+
+    # Correlation: was this account created recently on the same host?
+    since = shift(event.timestamp, -NEW_ACCOUNT_LOOKBACK)
+    match_col, match_val = ("user_sid", event.user_sid) if event.user_sid else ("user", member)
+    created = conn.execute(
+        f"SELECT MIN(timestamp) AS ts, MAX(user) AS user FROM events WHERE host=? "
+        f"AND event_type='account_created' AND {match_col}=? AND timestamp>=? AND timestamp<=?",
+        (event.host, match_val, since, event.timestamp),
+    ).fetchone()
+    if created["ts"]:
+        name = created["user"] or member
+        info = RULES["new_account_made_admin"]
+        findings.append(Finding(
+            info.name, info.severity, event.host, None, name, created["ts"],
+            event.timestamp, 2,
+            f"Account '{name}' was created at {created['ts'][11:19]} and added to "
+            f"'{event.target}' at {event.timestamp[11:19]} on {event.host}{by}: "
+            f"likely attacker persistence",
+            info.mitre, {"host": event.host, match_col: match_val},
+            ("account_created", "group_member_added")))
+    return findings
+
+
+def rule_audit_log_cleared(conn: sqlite3.Connection, cfg: Settings, event) -> list[Finding]:
+    if event.event_type != "audit_log_cleared":
+        return []
+    by = f" by '{event.subject_user}'" if event.subject_user else ""
+    return [_single_event_finding(
+        "audit_log_cleared", event,
+        f"The Security audit log was cleared on {event.host}{by}",
+        "audit_log_cleared", user=event.subject_user)]
+
+
 IpRule = Callable[[sqlite3.Connection, Settings, str, str, str], list[Finding]]
 EventRule = Callable[[sqlite3.Connection, Settings, object], list[Finding]]
 
 IP_RULES: list[IpRule] = [rule_ip_failures]
-EVENT_RULES: list[EventRule] = [rule_locked_account, rule_new_source_ip]
+EVENT_RULES: list[EventRule] = [
+    rule_locked_account, rule_new_source_ip, rule_account_lockout, rule_account_created,
+    rule_privileged_group, rule_audit_log_cleared,
+]
 
 
 # --------------------------------------------------------------------------- #
@@ -212,12 +332,14 @@ def upsert_alert(conn: sqlite3.Connection, cfg: Settings, f: Finding) -> tuple[i
     return cur.lastrowid, True
 
 
-def run_detection(conn: sqlite3.Connection, cfg: Settings, events: Iterable) -> list[int]:
-    """Evaluate every rule against a freshly stored batch. Returns touched alert ids."""
+def run_detection(conn: sqlite3.Connection, cfg: Settings,
+                  events: Iterable) -> tuple[list[int], list[int]]:
+    """Evaluate every rule against a freshly stored batch.
+    Returns (ids of alerts created or updated, ids of alerts newly created)."""
     events = list(events)
     latest: dict[tuple[str, str], str] = {}
     for e in events:
-        if e.src_ip:
+        if e.src_ip and not is_allowlisted(e.src_ip, cfg):
             key = (e.host, e.src_ip)
             if key not in latest or e.timestamp > latest[key]:
                 latest[key] = e.timestamp
@@ -230,9 +352,11 @@ def run_detection(conn: sqlite3.Connection, cfg: Settings, events: Iterable) -> 
         for event_rule in EVENT_RULES:
             findings.extend(event_rule(conn, cfg, event))
 
-    touched = []
+    touched, created = [], []
     for finding in findings:
-        alert_id, _ = upsert_alert(conn, cfg, finding)
+        alert_id, is_new = upsert_alert(conn, cfg, finding)
         if alert_id not in touched:
             touched.append(alert_id)
-    return touched
+        if is_new:
+            created.append(alert_id)
+    return touched, created

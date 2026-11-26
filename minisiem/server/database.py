@@ -7,7 +7,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def connect(db_path: Path) -> sqlite3.Connection:
@@ -87,7 +87,32 @@ def _migrate_v2(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX idx_alerts_status ON alerts (status, severity)")
 
 
-MIGRATIONS = {1: _migrate_v1, 2: _migrate_v2}
+def _migrate_v3(conn: sqlite3.Connection) -> None:
+    """Account/audit events (actor, target, SID) and alert assignment + notes."""
+    conn.execute("ALTER TABLE events ADD COLUMN subject_user TEXT")
+    conn.execute("ALTER TABLE events ADD COLUMN target TEXT")
+    conn.execute("ALTER TABLE events ADD COLUMN user_sid TEXT")
+    conn.execute("ALTER TABLE alerts ADD COLUMN assignee TEXT")
+    conn.execute("ALTER TABLE alerts ADD COLUMN note TEXT")
+    conn.execute("CREATE INDEX idx_events_type ON events (event_type, timestamp)")
+    conn.execute("CREATE INDEX idx_events_sid ON events (host, user_sid, event_type)")
+
+
+MIGRATIONS = {1: _migrate_v1, 2: _migrate_v2, 3: _migrate_v3}
+
+
+def purge_old_data(conn: sqlite3.Connection, retention_days: int, now: str) -> tuple[int, int]:
+    """Delete events older than the retention period, and resolved alerts too.
+    Open or acknowledged alerts are always kept. Returns (events, alerts) deleted."""
+    if retention_days <= 0:
+        return 0, 0
+    from minisiem.timeutil import shift
+    cutoff = shift(now, -retention_days * 86400)
+    with conn:
+        events = conn.execute("DELETE FROM events WHERE timestamp < ?", (cutoff,)).rowcount
+        alerts = conn.execute("DELETE FROM alerts WHERE status='resolved' AND last_seen < ?",
+                              (cutoff,)).rowcount
+    return events, alerts
 
 
 def init_db(db_path: Path) -> None:

@@ -5,18 +5,22 @@ Docs:      http://127.0.0.1:8000/docs
 """
 from __future__ import annotations
 
+import asyncio
+import csv
+import io
 import logging
 import secrets
 import sqlite3
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Iterator, List, Optional
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Security, status
+from fastapi.responses import Response
 from fastapi.security import APIKeyHeader
 
 from minisiem import __version__
 from minisiem.config import Settings, settings as default_settings
-from minisiem.server import database, detection
+from minisiem.server import database, detection, notify
 from minisiem.server.schemas import (
     AlertOut, AlertStatus, AlertUpdate, EventIn, EventOut, EventType,
     IngestResult, RuleOut, Severity, Stats,
@@ -26,8 +30,38 @@ from minisiem.timeutil import shift, utc_now
 log = logging.getLogger("minisiem.server")
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
+EVENT_COLUMNS = ("timestamp", "host", "os", "event_type", "user", "src_ip", "logon_type",
+                 "reason", "raw_id", "subject_user", "target", "user_sid")
+ALERT_CSV_COLUMNS = ("id", "severity", "status", "rule", "mitre", "host", "src_ip", "user",
+                     "count", "first_seen", "last_seen", "assignee", "note", "description")
+RETENTION_INTERVAL = 6 * 3600  # seconds between automatic purges
+
+TAGS = [
+    {"name": "events", "description": "Ingest and search normalized security events."},
+    {"name": "alerts", "description": "Alerts raised by the detection engine, and triage."},
+    {"name": "system", "description": "Health, statistics and loaded detection rules."},
+]
+
 
 def create_app(cfg: Settings = default_settings) -> FastAPI:
+    def run_retention() -> None:
+        conn = database.connect(cfg.db_path)
+        try:
+            events, alerts = database.purge_old_data(conn, cfg.retention_days, utc_now())
+            if events or alerts:
+                log.info("Retention: deleted %d event(s) and %d resolved alert(s) older "
+                         "than %d days", events, alerts, cfg.retention_days)
+        finally:
+            conn.close()
+
+    async def retention_loop() -> None:
+        while True:
+            await asyncio.sleep(RETENTION_INTERVAL)
+            try:
+                await asyncio.to_thread(run_retention)
+            except sqlite3.Error as err:
+                log.error("Retention purge failed: %s", err)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         database.init_db(cfg.db_path)
@@ -36,14 +70,28 @@ def create_app(cfg: Settings = default_settings) -> FastAPI:
         else:
             log.warning("MINISIEM_API_KEY is not set: the API is open to anyone "
                         "who can reach it. Set it before exposing the server.")
-        log.info("Database: %s", cfg.db_path)
+        log.info("Database: %s | retention: %s | webhook: %s | allowlist: %s",
+                 cfg.db_path,
+                 f"{cfg.retention_days} days" if cfg.retention_days > 0 else "keep forever",
+                 f"on (>= {cfg.webhook_min_severity})" if cfg.webhook_url else "off",
+                 ", ".join(cfg.allowlist_ips) or "none")
+        task = None
+        if cfg.retention_days > 0:
+            run_retention()
+            task = asyncio.create_task(retention_loop())
         yield
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
     app = FastAPI(
         title="Mini-SIEM API",
         version=__version__,
-        description="Collects Windows logon events, correlates them and raises "
-                    "alerts mapped to MITRE ATT&CK.",
+        description="Collects Windows security events (logons, account and group changes, "
+                    "audit log clearing), correlates them and raises alerts mapped to "
+                    "MITRE ATT&CK.\n\nAuthenticate with the `X-API-Key` header.",
+        openapi_tags=TAGS,
         lifespan=lifespan,
     )
 
@@ -67,16 +115,23 @@ def create_app(cfg: Settings = default_settings) -> FastAPI:
         clauses = [f"{col}=?" for col, val in filters.items() if val is not None]
         params = [val for val in filters.values() if val is not None]
         if since:
-            clauses.append("timestamp>=?")
+            clauses.append("timestamp>=?" if table == "events" else "last_seen>=?")
             params.append(since)
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         rows = conn.execute(f"SELECT * FROM {table} {where} ORDER BY {order} LIMIT ?",
                             (*params, limit)).fetchall()
         return [dict(r) for r in rows]
 
+    def fetch_alert(conn: sqlite3.Connection, alert_id: int) -> dict:
+        row = conn.execute("SELECT * FROM alerts WHERE id=?", (alert_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Alert not found")
+        return dict(row)
+
     # ---------------------------------------------------------------- routes
     @app.get("/health", tags=["system"])
     def health(conn: sqlite3.Connection = Depends(get_conn)):
+        """Liveness check (no authentication)."""
         conn.execute("SELECT 1")
         return {"status": "ok", "version": __version__, "time": utc_now()}
 
@@ -86,18 +141,17 @@ def create_app(cfg: Settings = default_settings) -> FastAPI:
                       conn: sqlite3.Connection = Depends(get_conn)):
         """Agents send a batch (list) of normalized events here."""
         if len(events) > cfg.max_batch_size:
-            raise HTTPException(413,  # Content Too Large
-                                f"Batch too large (max {cfg.max_batch_size} events)")
+            raise HTTPException(413, f"Batch too large (max {cfg.max_batch_size} events)")
         received_at = utc_now()
         with conn:  # a single transaction for the events and their alerts
             conn.executemany(
-                "INSERT INTO events (timestamp, host, os, event_type, user, src_ip, "
-                "logon_type, reason, raw_id, received_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [(e.timestamp, e.host, e.os, e.event_type, e.user, e.src_ip,
-                  e.logon_type, e.reason, e.raw_id, received_at) for e in events],
+                f"INSERT INTO events ({', '.join(EVENT_COLUMNS)}, received_at) "
+                f"VALUES ({', '.join('?' * (len(EVENT_COLUMNS) + 1))})",
+                [(*(getattr(e, c) for c in EVENT_COLUMNS), received_at) for e in events],
             )
-            touched = detection.run_detection(conn, cfg, events)
+            touched, created = detection.run_detection(conn, cfg, events)
+        if created:
+            notify.notify_alerts([fetch_alert(conn, i) for i in created], cfg)
         log.info("Ingested %d event(s), %d alert(s) touched", len(events), len(touched))
         return IngestResult(received=len(events), alerts_triggered=touched)
 
@@ -125,33 +179,79 @@ def create_app(cfg: Settings = default_settings) -> FastAPI:
         severity: Optional[Severity] = None,
         rule: Optional[str] = None,
         host: Optional[str] = None,
+        since: Optional[str] = Query(None, description="last activity at or after (UTC)"),
         conn: sqlite3.Connection = Depends(get_conn),
     ):
         """Most recently active alerts first, with optional filters."""
         return select("alerts", {"status": status_, "severity": severity, "rule": rule,
                                  "host": host},
-                      "last_seen DESC, id DESC", limit, conn)
+                      "last_seen DESC, id DESC", limit, conn, since)
+
+    @app.get("/api/v1/alerts/export.csv", tags=["alerts"], dependencies=auth,
+             response_class=Response,
+             responses={200: {"content": {"text/csv": {}}, "description": "CSV file"}})
+    def export_alerts(
+        status_: Optional[AlertStatus] = Query(None, alias="status"),
+        severity: Optional[Severity] = None,
+        since: Optional[str] = None,
+        conn: sqlite3.Connection = Depends(get_conn),
+    ):
+        """Download alerts as CSV (for reports or a spreadsheet)."""
+        rows = select("alerts", {"status": status_, "severity": severity},
+                      "last_seen DESC, id DESC", 100000, conn, since)
+        buf = io.StringIO()
+        writer = csv.DictWriter(buf, fieldnames=ALERT_CSV_COLUMNS, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+        filename = f"minisiem-alerts-{utc_now()[:10]}.csv"
+        # BOM so Excel opens accented characters correctly
+        return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
     @app.get("/api/v1/alerts/{alert_id}", response_model=AlertOut, tags=["alerts"],
              dependencies=auth)
     def get_alert(alert_id: int, conn: sqlite3.Connection = Depends(get_conn)):
-        row = conn.execute("SELECT * FROM alerts WHERE id=?", (alert_id,)).fetchone()
-        if row is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Alert not found")
-        return dict(row)
+        return fetch_alert(conn, alert_id)
+
+    @app.get("/api/v1/alerts/{alert_id}/events", response_model=List[EventOut],
+             tags=["alerts"], dependencies=auth)
+    def alert_events(alert_id: int, limit: int = Query(200, ge=1, le=5000),
+                     conn: sqlite3.Connection = Depends(get_conn)):
+        """Evidence for an investigation: the events on the alert's host, from its
+        source IP and/or user, during its active period."""
+        alert = fetch_alert(conn, alert_id)
+        clauses, params = ["host=?", "timestamp>=?", "timestamp<=?"], [
+            alert["host"], alert["first_seen"], alert["last_seen"]]
+        if alert["src_ip"]:
+            clauses.append("src_ip=?")
+            params.append(alert["src_ip"])
+        elif alert["user"]:
+            # Also match by SID: local group events (4732) carry only the member's SID
+            clauses.append("(user=? OR subject_user=? OR user_sid IN (SELECT user_sid FROM "
+                           "events WHERE host=? AND user=? AND user_sid IS NOT NULL))")
+            params += [alert["user"], alert["user"], alert["host"], alert["user"]]
+        rows = conn.execute(
+            f"SELECT * FROM events WHERE {' AND '.join(clauses)} "
+            f"ORDER BY timestamp, id LIMIT ?", (*params, limit)).fetchall()
+        return [dict(r) for r in rows]
 
     @app.patch("/api/v1/alerts/{alert_id}", response_model=AlertOut, tags=["alerts"],
                dependencies=auth)
     def update_alert(alert_id: int, update: AlertUpdate,
                      conn: sqlite3.Connection = Depends(get_conn)):
-        """Triage an alert: acknowledge it or mark it resolved."""
+        """Triage an alert: change its status, assign it, or add a note."""
+        changes = update.model_dump(exclude_unset=True)
+        if not changes:
+            raise HTTPException(422, "Nothing to update")
+        if changes.get("status") is None:
+            changes.pop("status", None)  # status cannot be cleared
+        fetch_alert(conn, alert_id)
+        assignments = ", ".join(f"{col}=?" for col in changes)
         with conn:
-            cur = conn.execute("UPDATE alerts SET status=?, updated_at=? WHERE id=?",
-                               (update.status, utc_now(), alert_id))
-        if cur.rowcount == 0:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Alert not found")
-        log.info("Alert %d set to %s", alert_id, update.status)
-        return dict(conn.execute("SELECT * FROM alerts WHERE id=?", (alert_id,)).fetchone())
+            conn.execute(f"UPDATE alerts SET {assignments}, updated_at=? WHERE id=?",
+                         (*changes.values(), utc_now(), alert_id))
+        log.info("Alert %d updated: %s", alert_id, changes)
+        return fetch_alert(conn, alert_id)
 
     @app.get("/api/v1/rules", response_model=List[RuleOut], tags=["system"],
              dependencies=auth)

@@ -1,172 +1,225 @@
 # 🛡️ Mini-SIEM
 
 ![Tests](../../actions/workflows/tests.yml/badge.svg)
+![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12-3776AB)
+![MITRE ATT&CK](https://img.shields.io/badge/MITRE%20ATT%26CK-mapped-E11D48)
+![Version](https://img.shields.io/badge/version-2.1.0-3B82F6)
 
-Un SIEM (Security Information and Event Management) léger pour Windows : il collecte
-les événements d'authentification du journal **Sécurité**, les corrèle en temps réel et
-lève des **alertes mappées sur MITRE ATT&CK**, visibles et triables dans un dashboard SOC.
+**Mini-SIEM** est un SIEM (*Security Information and Event Management*) léger pour
+Windows. Un agent collecte les événements de sécurité du journal **Sécurité**, un
+serveur les corrèle en temps réel et lève des **alertes reliées à MITRE ATT&CK**,
+qu'un analyste traite dans un **dashboard SOC** : enquête, assignation, notes, export.
 
-```
-┌──────────────────┐    HTTP/JSON    ┌───────────────────────────┐        ┌──────────────┐
-│  Agent Windows   │ ──────────────▶ │  API FastAPI              │ ◀───── │  Dashboard   │
-│  (wevtutil)      │   X-API-Key     │  ├─ validation (pydantic) │  REST  │  Streamlit   │
-│  4624 / 4625     │                 │  ├─ moteur de détection   │        │  (SOC view)  │
-│  + bookmark      │                 │  └─ SQLite (WAL)          │        └──────────────┘
-└──────────────────┘                 └───────────────────────────┘
-```
+Il détecte notamment les attaques par force brute et par *password spraying*, les
+comptes compromis, la création de comptes de persistance et l'effacement des traces.
 
 ![Dashboard SOC](docs/dashboard.png)
 
+---
+
+## Sommaire
+
+- [Fonctionnalités](#fonctionnalités)
+- [Architecture](#architecture)
+- [Démarrage rapide](#démarrage-rapide)
+- [Déploiement](#déploiement)
+- [Détections](#détections)
+- [API REST](#api-rest)
+- [Configuration](#configuration)
+- [Développement](#développement)
+- [Sécurité et limites](#sécurité-et-limites)
+
 ## Fonctionnalités
 
-- **Collecte** des ouvertures de session réussies (4624) et échouées (4625), avec
-  bookmark persistant : aucun événement perdu ni envoyé deux fois, même si le serveur
-  est arrêté (reprise automatique avec backoff exponentiel).
-- **Normalisation** : IP nettoyées, motif d'échec décodé (mauvais mot de passe, compte
-  verrouillé, utilisateur inconnu…), bruit filtré (comptes machine, logons de service).
-- **Détection** par règles de corrélation :
+| Domaine | Ce que fait Mini-SIEM |
+|---|---|
+| **Collecte** | Agent Windows : 9 types d'événements (connexions, verrouillages, comptes, groupes, effacement du journal). Bookmark persistant : rien n'est perdu ni envoyé deux fois, reprise automatique si le serveur tombe. |
+| **Normalisation** | Format commun : IP nettoyées, motifs d'échec décodés, comptes machine et logons de service filtrés, SID nuls ignorés. Gère Windows en anglais et en français. |
+| **Détection** | 10 règles de corrélation (seuils, fenêtres glissantes, corrélation entre événements), chacune reliée à une technique MITRE ATT&CK. |
+| **Alertes** | Déduplication (une attaque en cours met à jour la même alerte), cycle de vie *open → acknowledged → resolved*, assignation, notes d'analyste. |
+| **Enquête** | Pour chaque alerte : détail, lien MITRE et **liste des événements qui l'ont déclenchée**. |
+| **Réponse** | Notifications webhook (Slack, Discord, Teams, Mattermost) dès qu'une alerte grave apparaît. Export CSV des alertes. |
+| **Réduction du bruit** | Liste d'IP de confiance (IP seules ou plages CIDR) exclues des détections réseau. |
+| **Exploitation** | Rétention automatique des données, migrations de base versionnées, logs structurés, API documentée (Swagger). |
+| **Plateforme** | Une commande pour tout lancer, image Docker et docker-compose, agent installable au démarrage de Windows, CI GitHub Actions sous Linux et Windows. |
 
-  | Règle | Sévérité | MITRE | Déclencheur |
-  |---|---|---|---|
-  | `brute_force` | high | T1110.001 | ≥ 5 échecs depuis une IP en 60 s |
-  | `password_spray` | high | T1110.003 | échecs depuis une IP sur ≥ 4 comptes différents en 60 s |
-  | `success_after_failures` | **critical** | T1110 | connexion réussie depuis une IP en pleine attaque |
-  | `locked_account_access` | medium | T1110 | tentatives sur un compte verrouillé |
-  | `new_source_ip` | low | T1078 | connexion d'un utilisateur depuis une IP jamais vue pour lui |
+## Architecture
 
-- **Gestion des alertes** : déduplication (une attaque en cours met à jour la même
-  alerte), cycle de vie `open → acknowledged → resolved`.
-- **API REST versionnée** documentée automatiquement (Swagger sur `/docs`), protégée par
-  clé API.
-- **Dashboard SOC** : KPI, alertes triées par sévérité avec liens MITRE, triage en un
-  clic, chronologie des connexions, top IP / comptes ciblés / motifs d'échec, recherche
-  dans les événements, rafraîchissement automatique.
+```mermaid
+flowchart LR
+    subgraph Hosts["Postes Windows surveillés"]
+        A1["Agent<br/>wevtutil + bookmark"]
+    end
+    subgraph Server["Serveur Mini-SIEM"]
+        API["API FastAPI<br/>validation · auth"] --> DET["Moteur de détection<br/>10 règles MITRE"]
+        API --> DB[("SQLite<br/>WAL")]
+        DET --> DB
+        DET --> WH["Webhook<br/>Slack / Discord"]
+    end
+    A1 -- "HTTP JSON + X-API-Key" --> API
+    DASH["Dashboard SOC<br/>Streamlit"] -- REST --> API
+    Analyst(("Analyste")) --> DASH
+```
 
-## Installation
+Détail des composants, du flux de données et du schéma : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-Prérequis : Python 3.10+ (Windows pour l'agent).
+## Démarrage rapide
+
+Prérequis : Python 3.10 ou plus récent (Windows pour l'agent).
 
 ```powershell
-python -m venv .venv
-.venv\Scripts\activate
+git clone <url-du-depot> MiniSiem
+cd MiniSiem
+python -m venv .venv; .venv\Scripts\activate
 pip install -r requirements.txt
-copy .env.example .env      # puis éditez MINISIEM_API_KEY
+
+copy .env.example .env
+python -c "import secrets; print(secrets.token_urlsafe(32))"   # collez la clé dans .env
+
+python -m minisiem start          # serveur + dashboard, ouvre le navigateur
+python -m minisiem simulate       # (autre terminal) joue 7 scénarios d'attaque
 ```
 
-Générer une clé API solide :
+- Dashboard : http://localhost:8501
+- Documentation de l'API : http://127.0.0.1:8000/docs
+
+### Surveiller un vrai poste
 
 ```powershell
-python -c "import secrets; print(secrets.token_urlsafe(32))"
+# PowerShell en administrateur
+.\scripts\enable-auditing.ps1     # active les stratégies d'audit nécessaires
+python -m minisiem agent          # au premier plan, pour essayer
+.\scripts\install-agent.ps1       # ou : tâche planifiée au démarrage (compte SYSTEM)
 ```
 
-## Utilisation
+Test rapide : verrouillez la session (Win+L), tapez 5 fois un mauvais mot de passe, puis
+le bon. Une alerte *Brute Force* puis *Success After Failures* apparaît.
 
-Ouvrez trois terminaux à la racine du projet :
+## Déploiement
 
-```powershell
-python -m minisiem server       # 1. API + détection   → http://127.0.0.1:8000/docs
-python -m minisiem dashboard    # 2. Dashboard SOC     → http://localhost:8501
-python -m minisiem agent        # 3. Agent (PowerShell en ADMINISTRATEUR)
-```
+| Méthode | Commande | Usage |
+|---|---|---|
+| Local, tout-en-un | `python -m minisiem start` | démo, poste unique |
+| Composants séparés | `python -m minisiem server` / `dashboard` / `agent` | développement |
+| Docker | `docker compose up -d --build` | serveur et dashboard sur une machine dédiée |
+| Agent au démarrage | `.\scripts\install-agent.ps1` | chaque poste Windows surveillé |
 
-Options utiles de l'agent : `--from-start` (envoie tout l'historique au premier
-lancement), `--interval 5`, `--server http://ip-du-serveur:8000`, `--once`.
+Avec Docker, définissez `MINISIEM_API_KEY` dans `.env` ; la base est conservée dans le
+volume `siem-data`. Sur les postes, pointez l'agent vers le serveur :
+`python -m minisiem agent --server http://ip-du-serveur:8000`.
 
-### Démonstration sans attaque réelle
+## Détections
 
-```powershell
-python -m minisiem simulate            # joue tous les scénarios
-python -m minisiem simulate spray      # ou un seul : normal | brute-force | spray | lockout | new-ip
-```
+| Règle | Sévérité | MITRE | Déclencheur |
+|---|---|---|---|
+| `brute_force` | high | T1110.001 | ≥ 5 échecs depuis une IP en 60 s, sur peu de comptes |
+| `password_spray` | high | T1110.003 | échecs depuis une IP sur ≥ 4 comptes différents en 60 s |
+| `success_after_failures` | **critical** | T1110 | connexion réussie depuis une IP en pleine attaque |
+| `locked_account_access` | medium | T1110 | tentatives sur un compte verrouillé |
+| `account_lockout` | medium | T1110 | un compte vient d'être verrouillé (4740) |
+| `new_source_ip` | low | T1078 | un utilisateur se connecte depuis une IP jamais vue pour lui |
+| `account_created` | medium | T1136.001 | création d'un compte utilisateur (4720) |
+| `privileged_group_change` | high | T1098 | ajout à un groupe à privilèges (Administrateurs, Domain Admins…) |
+| `new_account_made_admin` | **critical** | T1136.001 | un compte créé il y a moins de 24 h devient administrateur |
+| `audit_log_cleared` | **critical** | T1070.001 | le journal Sécurité a été effacé (1102) |
 
-> Pour générer de vrais événements 4625 : verrouillez la session (Win+L) et tapez
-> plusieurs fois un mauvais mot de passe. L'audit des ouvertures de session doit être
-> actif (`auditpol /get /subcategory:"Logon"`).
+Logique, faux positifs connus et conduite à tenir pour chaque règle :
+[docs/DETECTIONS.md](docs/DETECTIONS.md).
 
-## API
+## API REST
 
-Toutes les routes `/api/v1/*` exigent l'en-tête `X-API-Key` si `MINISIEM_API_KEY` est
-défini.
+Les routes `/api/v1/*` exigent l'en-tête `X-API-Key` dès que `MINISIEM_API_KEY` est défini.
 
 | Méthode | Route | Description |
 |---|---|---|
 | GET | `/health` | état du serveur (sans authentification) |
-| POST | `/api/v1/events` | ingestion d'un lot d'événements (max 5000) |
+| POST | `/api/v1/events` | ingestion d'un lot d'événements (5000 max) |
 | GET | `/api/v1/events` | filtres : `host`, `event_type`, `user`, `src_ip`, `since`, `limit` |
-| GET | `/api/v1/alerts` | filtres : `status`, `severity`, `rule`, `host`, `limit` |
+| GET | `/api/v1/alerts` | filtres : `status`, `severity`, `rule`, `host`, `since`, `limit` |
 | GET | `/api/v1/alerts/{id}` | détail d'une alerte |
-| PATCH | `/api/v1/alerts/{id}` | `{"status": "acknowledged" \| "resolved" \| "open"}` |
+| GET | `/api/v1/alerts/{id}/events` | événements à l'origine de l'alerte (preuves) |
+| PATCH | `/api/v1/alerts/{id}` | `{"status": "...", "assignee": "...", "note": "..."}` (champs facultatifs) |
+| GET | `/api/v1/alerts/export.csv` | export CSV (filtres `status`, `severity`, `since`) |
 | GET | `/api/v1/rules` | règles de détection chargées |
 | GET | `/api/v1/stats` | chiffres clés |
 
 ```powershell
-curl -H "X-API-Key: $env:MINISIEM_API_KEY" "http://127.0.0.1:8000/api/v1/alerts?severity=critical"
+$h = @{ "X-API-Key" = $env:MINISIEM_API_KEY }
+Invoke-RestMethod "http://127.0.0.1:8000/api/v1/alerts?severity=critical" -Headers $h
+Invoke-RestMethod "http://127.0.0.1:8000/api/v1/alerts/7" -Method Patch -Headers $h `
+  -ContentType "application/json" -Body '{"status":"acknowledged","assignee":"analyst1"}'
 ```
 
 ## Configuration
 
-Variables d'environnement (ou fichier `.env`), toutes optionnelles :
+Variables d'environnement ou fichier `.env` (voir [.env.example](.env.example)), toutes
+facultatives :
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `MINISIEM_API_KEY` | *(vide = API ouverte)* | clé partagée agent / dashboard / serveur |
-| `MINISIEM_SERVER_URL` | `http://127.0.0.1:8000` | URL utilisée par l'agent, le dashboard, le simulateur |
-| `MINISIEM_HOST` / `MINISIEM_PORT` | `127.0.0.1` / `8000` | écoute du serveur |
+| `MINISIEM_API_KEY` | *(vide = API ouverte)* | clé partagée par l'agent, le dashboard et le serveur |
+| `MINISIEM_SERVER_URL` | `http://127.0.0.1:8000` | URL du serveur pour l'agent, le dashboard et le simulateur |
+| `MINISIEM_HOST` / `MINISIEM_PORT` | `127.0.0.1` / `8000` | adresse d'écoute du serveur |
 | `MINISIEM_DB_PATH` | `data/siem.db` | base SQLite |
 | `MINISIEM_WINDOW_SECONDS` | `60` | fenêtre de corrélation |
-| `MINISIEM_FAIL_THRESHOLD` | `5` | échecs pour `brute_force` |
-| `MINISIEM_SPRAY_USER_THRESHOLD` | `4` | comptes distincts pour `password_spray` |
-| `MINISIEM_ALERT_GAP_SECONDS` | `300` | silence après lequel une attaque crée une nouvelle alerte |
+| `MINISIEM_FAIL_THRESHOLD` | `5` | échecs déclenchant `brute_force` |
+| `MINISIEM_SPRAY_USER_THRESHOLD` | `4` | comptes distincts déclenchant `password_spray` |
+| `MINISIEM_ALERT_GAP_SECONDS` | `300` | silence après lequel une attaque ouvre une nouvelle alerte |
+| `MINISIEM_ALLOWLIST_IPS` | *(vide)* | IP ou plages de confiance, séparées par des virgules : `10.0.0.0/8,192.168.1.5` |
+| `MINISIEM_RETENTION_DAYS` | `90` | durée de conservation (`0` = illimitée). Les alertes non résolues ne sont jamais supprimées. |
+| `MINISIEM_WEBHOOK_URL` | *(vide)* | webhook entrant Slack, Discord, Teams… |
+| `MINISIEM_WEBHOOK_MIN_SEVERITY` | `high` | sévérité minimale notifiée |
 | `MINISIEM_LOG_LEVEL` | `INFO` | niveau de logs |
 
-## Structure du projet
+## Développement
 
 ```
 minisiem/
-├── __main__.py          # CLI : server | agent | dashboard | simulate | init-db
-├── config.py            # configuration (env / .env)
-├── timeutil.py
-├── simulator.py         # scénarios d'attaque synthétiques
+├── __main__.py          # CLI : start | server | agent | dashboard | simulate | init-db
+├── config.py            # configuration (variables d'environnement / .env)
+├── simulator.py         # 7 scénarios d'attaque synthétiques
 ├── agent/
 │   ├── parser.py        # XML Windows → format normalisé
-│   └── windows_agent.py # collecte wevtutil, bookmark, envoi par lots
+│   └── windows_agent.py # collecte wevtutil, bookmark, envoi par lots, backoff
 ├── server/
-│   ├── app.py           # API FastAPI
-│   ├── schemas.py       # modèles pydantic
+│   ├── app.py           # API FastAPI, rétention
 │   ├── detection.py     # moteur et règles de corrélation
-│   └── database.py      # SQLite + migrations versionnées
-└── dashboard/
-    └── app.py           # dashboard Streamlit
-tests/                   # pytest : parser, détection, API, migration
+│   ├── notify.py        # notifications webhook
+│   ├── schemas.py       # modèles pydantic
+│   └── database.py      # SQLite, migrations versionnées, purge
+└── dashboard/           # dashboard Streamlit, thème et logo
+scripts/                 # installation de l'agent, activation de l'audit Windows
+tests/                   # tests pytest + échantillons XML Windows
+docs/                    # architecture, détections, captures
 ```
-
-## Tests
 
 ```powershell
 pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-## Ajouter une règle de détection
+**Ajouter une règle** : déclarez-la dans `RULES` ([detection.py](minisiem/server/detection.py)),
+écrivez une fonction qui renvoie des `Finding`, ajoutez-la à `IP_RULES` ou
+`EVENT_RULES`, puis ajoutez un test, un scénario au simulateur et une fiche dans
+[docs/DETECTIONS.md](docs/DETECTIONS.md).
 
-1. Déclarez-la dans `RULES` ([minisiem/server/detection.py](minisiem/server/detection.py)).
-2. Écrivez une fonction qui renvoie une liste de `Finding` ; ajoutez-la à `IP_RULES`
-   (évaluée par couple hôte/IP) ou `EVENT_RULES` (évaluée par événement).
-3. Ajoutez un test dans `tests/test_detection.py` et un scénario dans `simulator.py`.
+Historique des versions : [CHANGELOG.md](CHANGELOG.md).
 
 ## Sécurité et limites
 
 - Définissez toujours `MINISIEM_API_KEY` avant d'exposer le serveur hors de `127.0.0.1`,
-  et placez-le derrière un reverse proxy HTTPS (nginx, Caddy) : la clé circule en clair
-  sinon.
-- SQLite convient à quelques machines ; au-delà, prévoir PostgreSQL.
-- Les règles sont volontairement simples (seuils fixes) : ajustez-les à votre
-  environnement pour limiter les faux positifs.
+  et placez-le derrière un reverse proxy HTTPS (Caddy, nginx) : sinon la clé circule en
+  clair sur le réseau.
+- Les données venant des postes sont considérées comme non fiables : elles sont
+  validées par l'API et échappées avant tout affichage HTML dans le dashboard.
+- SQLite convient à quelques dizaines de postes ; au-delà, prévoyez PostgreSQL.
+- Les seuils sont volontairement simples : ajustez-les à votre environnement et
+  utilisez la liste d'IP de confiance pour limiter les faux positifs.
 
-## Feuille de route
+### Pistes d'évolution
 
-- Événements supplémentaires : 4740 (verrouillage), 4720/4732 (création de compte,
-  ajout à un groupe admin), 1102 (effacement du journal).
-- Notifications (e-mail, Slack, webhook) sur les alertes critiques.
-- Agent installable comme service Windows.
-- Export des alertes (CSV, Sigma), rétention et purge automatique.
+- Événements supplémentaires : 4688 (création de processus), 7045 (nouveau service),
+  4698 (tâche planifiée), Sysmon.
+- Règles au format Sigma, chargées depuis des fichiers.
+- Géolocalisation des IP et réputation (listes de blocage).
+- Authentification des utilisateurs du dashboard et rôles.

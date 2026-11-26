@@ -8,7 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from minisiem.timeutil import TS_FORMAT
 
-EventType = Literal["login_success", "login_failure"]
+EventType = Literal["login_success", "login_failure", "account_lockout", "account_created",
+                    "account_deleted", "group_member_added", "audit_log_cleared"]
 Severity = Literal["low", "medium", "high", "critical"]
 AlertStatus = Literal["open", "acknowledged", "resolved"]
 
@@ -27,6 +28,11 @@ class EventIn(BaseModel):
     logon_type: Optional[int] = Field(default=None, ge=0, le=20)
     reason: Optional[str] = Field(default=None, max_length=64)
     raw_id: Optional[int] = None
+    subject_user: Optional[str] = Field(default=None, max_length=255,
+                                        description="Account that performed the action")
+    target: Optional[str] = Field(default=None, max_length=255,
+                                  description="Object acted on, e.g. a group name")
+    user_sid: Optional[str] = Field(default=None, max_length=128)
 
     @field_validator("timestamp")
     @classmethod
@@ -63,10 +69,17 @@ class AlertOut(BaseModel):
     description: Optional[str]
     mitre: Optional[str]
     updated_at: Optional[str]
+    assignee: Optional[str] = None
+    note: Optional[str] = None
 
 
 class AlertUpdate(BaseModel):
-    status: AlertStatus
+    """Fields to change; omitted fields are left as they are."""
+    model_config = ConfigDict(extra="forbid")
+
+    status: Optional[AlertStatus] = None
+    assignee: Optional[str] = Field(default=None, max_length=100)
+    note: Optional[str] = Field(default=None, max_length=2000)
 
 
 class RuleOut(BaseModel):

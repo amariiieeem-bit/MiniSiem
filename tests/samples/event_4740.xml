@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <System>
+    <Provider Name="Microsoft-Windows-Security-Auditing" />
+    <EventID>4740</EventID>
+    <TimeCreated SystemTime="2026-11-20T09:15:42.1234567Z" />
+    <EventRecordID>2004</EventRecordID>
+    <Channel>Security</Channel>
+    <Computer>DESKTOP-TEST</Computer>
+  </System>
+  <EventData>
+    <Data Name="TargetUserName">jdoe</Data>
+    <Data Name="TargetDomainName">ATTACKER-PC</Data>
+    <Data Name="TargetSid">S-1-5-21-111-222-333-1001</Data>
+    <Data Name="SubjectUserName">DESKTOP-TEST$</Data>
+  </EventData>
+</Event>

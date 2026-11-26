@@ -1,3 +1,3 @@
 """Mini-SIEM: lightweight Security Information and Event Management for Windows logons."""
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"

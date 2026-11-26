@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import sys
 import time
 import urllib.error
@@ -40,6 +41,14 @@ def event(ts: str, event_type: str, user: str, ip: str, reason: str | None = Non
     }
 
 
+def account_event(ts: str, event_type: str, raw_id: int, user: str | None = None,
+                  subject: str | None = "admin", target: str | None = None,
+                  sid: str | None = None) -> dict:
+    return {"timestamp": ts, "host": HOST, "os": "windows", "event_type": event_type,
+            "user": user, "raw_id": raw_id, "subject_user": subject, "target": target,
+            "user_sid": sid}
+
+
 def brute_force(clock: Clock) -> list[dict]:
     """6 wrong passwords on 'admin', then a success: brute_force + success_after_failures."""
     ip = "203.0.113.50"
@@ -57,17 +66,37 @@ def password_spray(clock: Clock) -> list[dict]:
 
 
 def locked_account(clock: Clock) -> list[dict]:
-    """Attempts on a locked account: locked_account_access."""
+    """'svc_backup' gets locked out, then attempts continue: account_lockout + locked_account_access."""
     ip = "192.0.2.77"
-    return [event(clock.tick(), "login_failure", "svc_backup", ip, "account_locked", 3)
+    evs = [account_event(clock.tick(), "account_lockout", 4740, "svc_backup",
+                         subject="DEMO-PC$", target="ATTACKER-PC")]
+    evs += [event(clock.tick(), "login_failure", "svc_backup", ip, "account_locked", 3)
             for _ in range(3)]
+    return evs
 
 
 def new_source_ip(clock: Clock) -> list[dict]:
     """'jdoe' always logs on from the office, then from an unknown IP: new_source_ip."""
+    unknown = f"185.220.101.{random.randint(2, 254)}"  # a fresh IP so every run alerts
     evs = [event(clock.tick(), "login_success", "jdoe", "10.0.0.15") for _ in range(2)]
-    evs.append(event(clock.tick(), "login_success", "jdoe", "185.220.101.4"))
+    evs.append(event(clock.tick(), "login_success", "jdoe", unknown))
     return evs
+
+
+def persistence(clock: Clock) -> list[dict]:
+    """A new account is created then added to Administrators: new_account_made_admin."""
+    suffix = random.randint(100, 999)
+    name, sid = f"support_{suffix}", f"S-1-5-21-1111-2222-3333-{suffix}"
+    return [
+        account_event(clock.tick(), "account_created", 4720, name, sid=sid),
+        account_event(clock.tick(5), "group_member_added", 4732, sid, sid=sid,
+                      target="Administrators"),
+    ]
+
+
+def log_clearing(clock: Clock) -> list[dict]:
+    """The attacker wipes the Security log to hide traces: audit_log_cleared."""
+    return [account_event(clock.tick(), "audit_log_cleared", 1102)]
 
 
 def normal_activity(clock: Clock) -> list[dict]:
@@ -85,6 +114,8 @@ SCENARIOS = {
     "spray": password_spray,
     "lockout": locked_account,
     "new-ip": new_source_ip,
+    "persistence": persistence,
+    "log-clear": log_clearing,
 }
 
 

@@ -51,6 +51,11 @@ class Settings:
     fail_threshold: int
     spray_user_threshold: int
     alert_gap_seconds: int
+    allowlist_ips: tuple[str, ...]
+    # --- operations ---
+    retention_days: int
+    webhook_url: str | None
+    webhook_min_severity: str
     # --- clients (agent / dashboard / simulator) ---
     server_url: str
 
@@ -67,6 +72,11 @@ class Settings:
             fail_threshold=_int("MINISIEM_FAIL_THRESHOLD", 5),
             spray_user_threshold=_int("MINISIEM_SPRAY_USER_THRESHOLD", 4),
             alert_gap_seconds=_int("MINISIEM_ALERT_GAP_SECONDS", 300),
+            allowlist_ips=tuple(ip.strip() for ip in
+                                os.getenv("MINISIEM_ALLOWLIST_IPS", "").split(",") if ip.strip()),
+            retention_days=_int("MINISIEM_RETENTION_DAYS", 90),
+            webhook_url=os.getenv("MINISIEM_WEBHOOK_URL") or None,
+            webhook_min_severity=os.getenv("MINISIEM_WEBHOOK_MIN_SEVERITY", "high").lower(),
             server_url=os.getenv("MINISIEM_SERVER_URL", "http://127.0.0.1:8000").rstrip("/"),
         )
 
